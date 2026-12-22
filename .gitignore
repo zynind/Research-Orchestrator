@@ -1,0 +1,10 @@
+# Data aplikasi, termasuk kredensial
+/.t3-dev/
+/.upstream-t3code.git/
+# Rencana dan hasil riset
+/Research-Sources/
+/Riset-*/
+/contoh-uji-mini/
+.research/
+# Salinan kode rujukan T3 Code
+/t3code/.repos/

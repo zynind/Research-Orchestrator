@@ -1,0 +1,330 @@
+import { assert, describe, it } from "@effect/vitest";
+import {
+  CommandId,
+  EnvironmentId,
+  MessageId,
+  type ModelSelection,
+  type OrchestrationV2DomainEvent,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ThreadId,
+  TurnItemId,
+} from "@t3tools/contracts";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import * as Result from "effect/Result";
+import type { Scope } from "effect/Scope";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
+
+import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import { layer as layerProviderRegistry } from "../provider/testUtils/providerRegistryMock.ts";
+import * as Scheduler from "../scheduling/Scheduler.ts";
+import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapter.ts";
+import * as AutoRouteWorker from "./AutoRouteWorker.ts";
+import * as EffectWorker from "./EffectWorker.ts";
+import * as EventSink from "./EventSink.ts";
+import * as Orchestrator from "./Orchestrator.ts";
+import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+
+const claude: ModelSelection = {
+  instanceId: ProviderInstanceId.make("claudeAgent"),
+  model: "opus-test",
+};
+const codex: ModelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-test" };
+const drivers = {
+  [claude.instanceId]: ProviderDriverKind.make("claudeAgent"),
+  [codex.instanceId]: ProviderDriverKind.make("codex"),
+};
+
+const serverProvider = (selection: ModelSelection) => ({
+  instanceId: selection.instanceId,
+  driver: drivers[selection.instanceId]!,
+  enabled: true,
+  installed: true,
+  version: null,
+  status: "ready" as const,
+  auth: { status: "authenticated" as const },
+  checkedAt: "2026-12-22T00:00:00.000Z",
+  models: [],
+  slashCommands: [],
+  skills: [],
+});
+
+/** A thread on Claude whose turn is running, with the auto-route sweep under manual control. */
+const limitedThread = (
+  pool: ReadonlyArray<ModelSelection>,
+  body: (t: {
+    readonly turns: ReadonlyArray<McpToolkitSupport.ScriptedStartedTurn>;
+    readonly emit: (
+      events: ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>,
+    ) => Effect.Effect<void>;
+    readonly refuse: (index: number) => Effect.Effect<void, never, Scope>;
+    readonly sweep: Effect.Effect<void>;
+    readonly projection: Effect.Effect<
+      Effect.Success<ReturnType<Orchestrator.OrchestratorV2["Service"]["getThreadProjection"]>>
+    >;
+  }) => Effect.Effect<void, never, Scope>,
+) =>
+  Effect.gen(function* () {
+    const cwd = yield* checkpointWorkspace("auto-route");
+    const turns: Array<McpToolkitSupport.ScriptedStartedTurn> = [];
+    const adapter = (selection: ModelSelection) =>
+      McpToolkitSupport.makeScriptedProviderAdapter({
+        instanceId: selection.instanceId,
+        driver: drivers[selection.instanceId]!,
+        model: selection.model,
+        cwd,
+        capabilities: ClaudeProviderCapabilities,
+        turns,
+        onInterrupt: ({ providerTurnId }) =>
+          Effect.suspend(() => {
+            const { turn, events } = turns.find(
+              (entry) => `provider-turn:${entry.turn.attemptId}` === providerTurnId,
+            )!;
+            return Queue.offer(events, {
+              type: "turn.terminal",
+              driver: drivers[selection.instanceId]!,
+              providerThreadId: turn.providerThread.id,
+              providerTurnId,
+              runOrdinal: turn.runOrdinal,
+              status: "interrupted",
+              failure: null,
+              threadDisposition: "reusable",
+            }).pipe(Effect.asVoid);
+          }),
+      });
+    const settings = { defaultModelSelection: claude, autoRoutePool: pool };
+    const sweeps = new Map<string, Effect.Effect<void>>();
+    const base = McpToolkitSupport.makeMcpTestBaseLayer({
+      prefix: "t3-auto-route-",
+      name: "auto-route",
+      adapterRegistry: ProviderAdapterRegistry.layerFromAdapters([adapter(claude), adapter(codex)]),
+      settings,
+      environmentDescriptor: descriptorOf(EnvironmentId.make("environment:auto-route"), "Route"),
+    });
+    const layerTest = AutoRouteWorker.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeed(Scheduler.Scheduler, {
+            register: <E, R>(name: string, work: Effect.Effect<void, E, R>) =>
+              Effect.gen(function* () {
+                const context = yield* Effect.context<R>();
+                sweeps.set(name, work.pipe(Effect.provideContext(context), Effect.orDie));
+              }),
+          }),
+          layerProviderRegistry([serverProvider(claude), serverProvider(codex)]),
+          // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the thread belongs to no stored project
+          Layer.mock(ProjectService.ProjectService)({
+            getById: () => Effect.succeedNone,
+          }),
+        ),
+      ),
+      Layer.provideMerge(base),
+    );
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threadId = ThreadId.make("thread:auto-route");
+      const projection = orchestrator.getThreadProjection(threadId).pipe(Effect.orDie);
+      const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
+        eventSink
+          .latestSequence()
+          .pipe(
+            Effect.flatMap((after) =>
+              orchestrator
+                .streamDomainEventsFrom(after)
+                .pipe(Stream.filter(predicate), Stream.take(1), Stream.runDrain, Effect.forkScoped),
+            ),
+          );
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create"),
+        threadId,
+        projectId: ProjectId.make("project:auto-route"),
+        title: "Research",
+        modelSelection: claude,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: cwd,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const running = yield* watch(
+        (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
+      );
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("start"),
+        threadId,
+        messageId: MessageId.make("message:start"),
+        text: "Implement the training pipeline",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* worker.drain();
+      yield* Fiber.join(running);
+      const emit = (events: ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>) =>
+        Effect.forEach(events, (event) => Queue.offer(turns[0]!.events, event), { discard: true });
+      yield* body({
+        turns,
+        emit,
+        projection,
+        sweep: Effect.andThen(
+          Effect.suspend(() => sweeps.get("auto-route")!),
+          worker.drain(),
+        ).pipe(Effect.orDie),
+        refuse: Effect.fnUntraced(function* (index) {
+          const { turn, events } = turns[index]!;
+          const driver = drivers[turn.providerThread.providerInstanceId]!;
+          const now = yield* DateTime.now;
+          const providerTurn = yield* orchestrator.streamDomainEventsFrom(0).pipe(
+            Stream.filterMap((event) =>
+              event.type === "provider-turn.updated" &&
+              event.payload.runAttemptId === turn.attemptId
+                ? Result.succeed(event.payload)
+                : Result.failVoid,
+            ),
+            Stream.runHead,
+            Effect.map(Option.getOrThrow),
+          );
+          const failed = yield* watch(
+            (event) => event.type === "run.updated" && event.payload.status === "failed",
+          );
+          yield* Queue.offer(events, {
+            type: "provider_turn.updated",
+            driver,
+            providerTurn: { ...providerTurn, status: "failed", completedAt: now },
+          });
+          yield* Queue.offer(events, {
+            type: "turn.terminal",
+            driver,
+            providerThreadId: providerTurn.providerThreadId,
+            providerTurnId: providerTurn.id,
+            runOrdinal: turn.runOrdinal,
+            failureItemOrdinal: 1,
+            status: "failed",
+            failure: {
+              class: "usage_limit",
+              message: "Usage limit reached.",
+              code: null,
+              retryable: null,
+              resetAt: DateTime.formatIso(DateTime.add(now, { hours: 5 })),
+            },
+            threadDisposition: "reusable",
+          });
+          yield* Fiber.join(failed);
+          yield* worker.drain();
+        }, Effect.orDie),
+      });
+    }).pipe(Effect.provide(layerTest));
+  }).pipe(Effect.scoped);
+
+describe("auto route", () => {
+  it.effect("continues a limited thread on the next model, with its context, and stays there", () =>
+    limitedThread([codex], (t) =>
+      Effect.gen(function* () {
+        yield* t.sweep;
+        assert.equal(t.turns.length, 1, "a working model is left alone");
+
+        yield* t.refuse(0);
+        yield* t.sweep;
+        const moved = yield* t.projection;
+        assert.equal(t.turns.length, 2);
+        assert.equal(t.turns[1]!.turn.providerThread.providerInstanceId, codex.instanceId);
+        assert.deepEqual(moved.thread.modelSelection, codex);
+        assert.equal(moved.runs.at(-1)!.manualContinuationOfRunId, moved.runs[0]!.id);
+        assert.include(
+          JSON.stringify(t.turns[1]!.turn.message),
+          "Implement the training pipeline",
+          "the new model's first turn carries the earlier conversation",
+        );
+
+        yield* TestClock.adjust("6 hours");
+        yield* t.sweep;
+        assert.equal(t.turns.length, 2, "Claude's reset does not pull the thread back");
+      }),
+    ),
+  );
+
+  it.effect("arms a resume at the reset when every model is out", () =>
+    limitedThread([codex], (t) =>
+      Effect.gen(function* () {
+        yield* t.refuse(0);
+        yield* t.sweep;
+        yield* t.refuse(1);
+        yield* t.sweep;
+        const { thread, runs } = yield* t.projection;
+        assert.equal(t.turns.length, 2);
+        assert.equal(thread.limitRecovery?.runId, runs.at(-1)!.id);
+        assert.isTrue(thread.limitRecovery?.autoResume);
+      }),
+    ),
+  );
+
+  it.effect("does nothing without a pool", () =>
+    limitedThread([], (t) =>
+      Effect.gen(function* () {
+        yield* t.refuse(0);
+        yield* t.sweep;
+        assert.equal(t.turns.length, 1);
+      }),
+    ),
+  );
+
+  it.effect("moves a turn the provider holds open until its reset", () =>
+    limitedThread([codex], (t) =>
+      Effect.gen(function* () {
+        const { turn } = t.turns[0]!;
+        const now = yield* DateTime.now;
+        yield* t.emit([
+          {
+            type: "turn_item.updated",
+            driver: drivers[claude.instanceId]!,
+            turnItem: {
+              id: TurnItemId.make("item:held"),
+              threadId: turn.threadId,
+              runId: turn.runId,
+              nodeId: turn.rootNodeId,
+              providerThreadId: turn.providerThread.id,
+              providerTurnId: null,
+              nativeItemRef: {
+                driver: drivers[claude.instanceId]!,
+                nativeId: "usage-limit:turn:five_hour:1",
+                strength: "weak",
+              },
+              parentItemId: null,
+              ordinal: 5,
+              type: "system_notice",
+              status: "completed",
+              title: "Claude usage limit reached.",
+              message: "Claude usage limit reached.",
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+            },
+          },
+        ]);
+        yield* TestClock.adjust("1 second");
+        yield* t.sweep;
+        assert.equal(t.turns.length, 1, "the provider gets a moment to end the turn itself");
+        yield* TestClock.adjust("25 seconds");
+        yield* t.sweep;
+        assert.equal((yield* t.projection).thread.modelSelection.instanceId, codex.instanceId);
+      }),
+    ),
+  );
+});

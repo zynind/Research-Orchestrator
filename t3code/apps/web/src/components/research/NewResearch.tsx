@@ -1,0 +1,332 @@
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import {
+  findProjectByPath,
+  inferProjectTitleFromPath,
+} from "@t3tools/client-runtime/state/projects";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import type { EnvironmentId } from "@t3tools/contracts";
+import { autoRouteChain } from "@t3tools/shared/usageLimits";
+import { Link } from "@tanstack/react-router";
+import { T, useGT, useMessages } from "gt-react";
+import { FolderOpenIcon } from "lucide-react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
+
+import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
+import { newProjectId } from "../../lib/utils";
+import { useProjects } from "../../state/entities";
+import { useEnvironmentProvidersIgnoringCheckedAt } from "../../state/environments";
+import { projectEnvironment } from "../../state/projects";
+import { serverEnvironment } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { Label } from "../ui/label";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Textarea } from "../ui/textarea";
+import { Switch } from "../ui/switch";
+import { FolderDialog } from "./FolderDialog";
+import { folderKey, modelLabel, RESEARCH_WORKFLOW } from "./research.logic";
+import { useAddInstruction } from "./useAddInstruction";
+
+type ComputeKind = "local" | "ssh" | "colab";
+const COLAB_MCP = "colab-mcp";
+const LANGUAGES = { English: "English", Indonesian: "Bahasa Indonesia" } as const;
+
+function Row({
+  label,
+  htmlFor,
+  children,
+}: {
+  readonly label: string;
+  readonly htmlFor?: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div className="grid gap-2 sm:grid-cols-[10rem_1fr] sm:items-center">
+      <Label {...(htmlFor === undefined ? {} : { htmlFor })}>{label}</Label>
+      <div className="min-w-0">{children}</div>
+    </div>
+  );
+}
+
+export function NewResearch({
+  environmentId,
+  startFolder,
+  onStarted,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly startFolder: string;
+  readonly onStarted: (runId: string) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const id = useId();
+  const projects = useProjects().filter((project) => project.environmentId === environmentId);
+  const settings = useEnvironmentSettings(environmentId);
+  const chain = autoRouteChain(settings);
+  const providers = useEnvironmentProvidersIgnoringCheckedAt().get(environmentId) ?? [];
+  const hasColab = settings.mcpServers[COLAB_MCP]?.enabled === true;
+  const updateSettings = useUpdateEnvironmentSettings(environmentId);
+  const createProject = useAtomCommand(projectEnvironment.create, { reportFailure: false });
+  const start = useAtomCommand(serverEnvironment.startWorkflow, {
+    label: "research start",
+    reportFailure: false,
+  });
+  const [folder, setFolder] = useState(startFolder);
+  const [instructions, setInstructions] = useState("");
+  // A start that failed after its instructions were saved must not save them again.
+  const [added, setAdded] = useState("");
+  const add = useAddInstruction(environmentId);
+  const [browsing, setBrowsing] = useState(false);
+  const [compute, setCompute] = useState<ComputeKind>("local");
+  const needsColab = compute === "colab" && !hasColab;
+  const [ssh, setSsh] = useState("");
+  const [dir, setDir] = useState("/workspace/research");
+  const [language, setLanguage] = useState<keyof typeof LANGUAGES>("English");
+  const [checkpoints, setCheckpoints] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const computeLabels: Record<ComputeKind, string> = {
+    local: gt`This computer`,
+    ssh: gt`RunPod or SSH`,
+    colab: gt`Google Colab`,
+  };
+
+  const begin = async (): Promise<string | null> => {
+    const project = folder.trim().replace(/(?<=[^:\\/])[\\/]+$/, "");
+    if (findProjectByPath(projects, project) === undefined) {
+      const created = await createProject({
+        environmentId,
+        input: {
+          projectId: newProjectId(),
+          title: inferProjectTitleFromPath(project),
+          workspaceRoot: project,
+          createWorkspaceRootIfMissing: false,
+          defaultModelSelection: null,
+        },
+      });
+      if (created._tag === "Failure") {
+        if (isAtomCommandInterrupted(created)) return null;
+        setError(gt`Could not open this folder. Check that the path exists.`);
+        return null;
+      }
+    }
+    const note = `${project}\n${instructions}`;
+    if (instructions.trim() !== "" && note !== added) {
+      await add(project, instructions);
+      setAdded(note);
+    }
+    const input = {
+      project,
+      checkpoints,
+      language,
+      compute:
+        compute === "ssh"
+          ? { kind: compute, command: ssh.trim().split(/\s+/), dir: dir.trim() }
+          : { kind: compute },
+    };
+    // The folder is the key, so a folder already being researched opens that run. One that ended
+    // gives the next its key.
+    for (let idempotencyKey = folderKey(project); ;) {
+      const started = await start({
+        environmentId,
+        input: { workflow: RESEARCH_WORKFLOW, input, idempotencyKey },
+      });
+      if (started._tag === "Failure") {
+        if (isAtomCommandInterrupted(started)) return null;
+        throw squashAtomCommandFailure(started);
+      }
+      if (started.value.endedAt === null) return started.value.runId;
+      idempotencyKey = `${folderKey(project)}#${started.value.runId}`;
+    }
+  };
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const runId = await begin();
+      if (runId !== null) onStarted(runId);
+    } catch (cause) {
+      setError(thrownErrorMessage(cause, m) ?? gt`Could not start the research.`);
+    }
+    setBusy(false);
+  };
+
+  return (
+    <form
+      className="mx-auto flex w-full max-w-2xl flex-col gap-5 p-6"
+      onSubmit={(event) => void submit(event)}
+    >
+      <h2 className="text-lg font-semibold">
+        <T>New research</T>
+      </h2>
+      <Row label={gt`Project folder`} htmlFor={`${id}-folder`}>
+        <div className="flex gap-2">
+          <Input
+            id={`${id}-folder`}
+            list={`${id}-folders`}
+            value={folder}
+            onChange={(event) => setFolder(event.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+            required
+          />
+          <Button type="button" variant="outline" onClick={() => setBrowsing(true)}>
+            <FolderOpenIcon />
+            <T>Browse</T>
+          </Button>
+        </div>
+        {browsing ? (
+          <FolderDialog
+            environmentId={environmentId}
+            start={folder}
+            onClose={() => setBrowsing(false)}
+            onPick={(picked) => {
+              setFolder(picked);
+              setBrowsing(false);
+            }}
+          />
+        ) : null}
+        <datalist id={`${id}-folders`}>
+          {projects.map((project) => (
+            <option key={project.id} value={project.workspaceRoot} />
+          ))}
+        </datalist>
+      </Row>
+      <Row label={gt`Instructions`} htmlFor={`${id}-instructions`}>
+        <Textarea
+          id={`${id}-instructions`}
+          value={instructions}
+          onChange={(event) => setInstructions(event.target.value)}
+        />
+      </Row>
+      <Row label={gt`Run experiments on`}>
+        <Select
+          value={compute}
+          onValueChange={(value) => {
+            if (value !== null) setCompute(value);
+          }}
+        >
+          <SelectTrigger aria-label={gt`Run experiments on`}>
+            <SelectValue>{computeLabels[compute]}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            {(["local", "ssh", "colab"] as const).map((kind) => (
+              <SelectItem key={kind} value={kind}>
+                {computeLabels[kind]}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      </Row>
+      {compute === "ssh" ? (
+        <>
+          <Row label={gt`SSH command`} htmlFor={`${id}-ssh`}>
+            <Input
+              id={`${id}-ssh`}
+              value={ssh}
+              onChange={(event) => setSsh(event.target.value)}
+              placeholder={gt`ssh -p 22 root@host`}
+              autoComplete="off"
+              spellCheck={false}
+              required
+            />
+          </Row>
+          <Row label={gt`Remote folder`} htmlFor={`${id}-dir`}>
+            <Input
+              id={`${id}-dir`}
+              value={dir}
+              onChange={(event) => setDir(event.target.value)}
+              spellCheck={false}
+              required
+            />
+          </Row>
+        </>
+      ) : null}
+      {needsColab ? (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 text-sm">
+          <T>Google Colab needs the Colab MCP server.</T>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              updateSettings({
+                mcpServers: {
+                  [COLAB_MCP]: {
+                    enabled: true,
+                    transport: {
+                      type: "stdio",
+                      command: "uvx",
+                      args: ["git+https://github.com/googlecolab/colab-mcp"],
+                      env: [],
+                    },
+                  },
+                },
+              })
+            }
+          >
+            <T>Add server</T>
+          </Button>
+        </div>
+      ) : null}
+      <Row label={gt`Paper language`}>
+        <Select
+          value={language}
+          onValueChange={(value) => {
+            if (value !== null) setLanguage(value);
+          }}
+        >
+          <SelectTrigger aria-label={gt`Paper language`}>
+            <SelectValue>{LANGUAGES[language]}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            {(["English", "Indonesian"] as const).map((value) => (
+              <SelectItem key={value} value={value}>
+                {LANGUAGES[value]}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      </Row>
+      <Row label={gt`Ask for my approval`} htmlFor={`${id}-approval`}>
+        <Switch
+          id={`${id}-approval`}
+          checked={checkpoints}
+          onCheckedChange={(checked) => setCheckpoints(Boolean(checked))}
+        />
+      </Row>
+      <Row label={gt`Models`}>
+        <div className="flex min-w-0 items-center gap-3 text-sm">
+          <span className="min-w-0 break-words">
+            {chain.length === 0
+              ? gt`Default model`
+              : chain.map((entry) => modelLabel(entry, providers)).join(" → ")}
+          </span>
+          <Link to="/settings/threads" className="shrink-0 underline underline-offset-2">
+            <T>Change</T>
+          </Link>
+        </div>
+      </Row>
+      {error === null ? null : (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      <Button
+        type="submit"
+        className="self-start"
+        disabled={busy || needsColab || folder.trim() === ""}
+      >
+        {busy ? <T>Starting…</T> : <T>Start research</T>}
+      </Button>
+    </form>
+  );
+}

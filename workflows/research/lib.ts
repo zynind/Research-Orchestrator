@@ -1,0 +1,537 @@
+import { spawn } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statfsSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { cpus, homedir, platform, totalmem } from "node:os";
+import { dirname, extname, join, relative } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+
+export type Compute =
+  | { readonly kind: "local" }
+  | { readonly kind: "ssh"; readonly command: ReadonlyArray<string>; readonly dir: string }
+  | { readonly kind: "colab" };
+export type Experiment = {
+  readonly id: string;
+  readonly command: string;
+  readonly maxHours: number;
+};
+export type RunState = {
+  readonly status: "running" | "succeeded" | "failed" | "lost";
+  readonly detail: string;
+};
+
+/** A run without a heartbeat for this long died with its machine or its session. */
+const LOST_MS = 180_000;
+const LOG_TAIL = 4_000;
+/** How long a running experiment may take to notice that it has to stop. */
+const STOP_MS = 4_000;
+
+const here = dirname(fileURLToPath(import.meta.url));
+export const memory = (project: string, ...rest: ReadonlyArray<string>) =>
+  join(project, ".research", ...rest);
+const runDir = (project: string, id: string) => memory(project, "runs", id);
+const readJson = (path: string) => {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return null;
+  }
+};
+const tail = (path: string) =>
+  existsSync(path) ? readFileSync(path, "utf8").slice(-LOG_TAIL) : "";
+
+export function exec(
+  command: string,
+  args: ReadonlyArray<string>,
+  options: { readonly cwd?: string; readonly timeoutMs?: number } = {},
+): Promise<{ readonly code: number; readonly output: string }> {
+  return new Promise((resolve) => {
+    const child = spawn(command, args, {
+      cwd: options.cwd,
+      windowsHide: true,
+      timeout: options.timeoutMs ?? 120_000,
+      env: { ...process.env, PYTHONUTF8: "1" },
+    });
+    let output = "";
+    child.stdout.on("data", (chunk) => (output += chunk));
+    child.stderr.on("data", (chunk) => (output += chunk));
+    child.on("error", (error) => resolve({ code: -1, output: String(error) }));
+    child.on("close", (code) => resolve({ code: code ?? -1, output }));
+  });
+}
+
+/** Streams `from`'s stdout into `to`'s stdin; fails with both programs' errors. */
+function pipe(
+  from: readonly [string, ReadonlyArray<string>],
+  to: readonly [string, ReadonlyArray<string>],
+  cwd: string,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const source = spawn(from[0], from[1], { cwd, windowsHide: true });
+    const sink = spawn(to[0], to[1], { cwd, windowsHide: true });
+    let errors = "";
+    for (const child of [source, sink]) {
+      child.stderr.on("data", (chunk) => (errors += chunk));
+      child.on("error", reject);
+    }
+    source.stdout.pipe(sink.stdin);
+    sink.stdin.on("error", () => {});
+    const code = (child: typeof source) =>
+      new Promise<number>((done) => child.on("close", (value) => done(value ?? -1)));
+    void Promise.all([code(source), code(sink)]).then((codes) =>
+      codes.every((value) => value === 0) ? resolve() : reject(new Error(errors.slice(-2_000))),
+    );
+  });
+}
+
+// ---------------------------------------------------------------- shared memory
+
+type Entry = {
+  readonly key: string;
+  readonly stage: string;
+  readonly summary: string;
+  readonly decisions: ReadonlyArray<string>;
+  readonly next: string;
+};
+
+/** What the person asked for, oldest first. The app adds to this file, also while research runs. */
+export function instructions(project: string): string {
+  const file = memory(project, "instructions.md");
+  return existsSync(file) ? readFileSync(file, "utf8").trim() : "";
+}
+
+/** Adds one entry to the shared memory. The same key replaces its entry, so a retry is safe. */
+export function remember(project: string, entry: Entry): void {
+  const file = memory(project, "log.json");
+  const entries: ReadonlyArray<Entry & { readonly at: string }> = readJson(file) ?? [];
+  const next = [
+    ...entries.filter((other) => other.key !== entry.key),
+    { ...entry, at: new Date().toISOString() },
+  ];
+  writeFileSync(file, JSON.stringify(next, null, 2));
+  const asked = instructions(project);
+  writeFileSync(
+    memory(project, "STATE.md"),
+    [
+      "# Research state",
+      "",
+      "Written by the coordinator. Agents read it and do not edit it.",
+      "",
+      ...(asked ? ["## Instructions from the person", "", asked, ""] : []),
+      "## Next",
+      "",
+      entry.next,
+      "",
+      "## Decisions",
+      "",
+      ...next.flatMap((item) => item.decisions.map((decision) => `- [${item.stage}] ${decision}`)),
+      "",
+      "## Done",
+      "",
+      ...next.flatMap((item) => [`### ${item.stage} (${item.at})`, "", item.summary, ""]),
+    ].join("\n"),
+  );
+}
+
+const SKIPPED = new Set([".git", ".research", ".venv", "node_modules", "__pycache__"]);
+
+function filesIn(root: string, folder = root): ReadonlyArray<string> {
+  return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
+    if (SKIPPED.has(entry.name)) return [];
+    const path = join(folder, entry.name);
+    return entry.isDirectory() ? filesIn(root, path) : [relative(root, path)];
+  });
+}
+
+/**
+ * Moves what an earlier research left in the folder to .research/archive, so that none of its
+ * results count for this one. What the person asked for stays.
+ */
+async function archive(project: string): Promise<void> {
+  const log: ReadonlyArray<Entry> | null = readJson(memory(project, "log.json"));
+  const runs = memory(project, "runs");
+  if (log === null && (!existsSync(runs) || readdirSync(runs).length === 0)) return;
+  const target = memory(project, "archive", new Date().toISOString().replace(/[:.]/g, "-"));
+  mkdirSync(target, { recursive: true });
+  // A paper folder that no agent wrote is the person's own template.
+  const paper = log?.some(({ key }) => key === "paper") ? [join(project, "paper")] : [];
+  // The log goes last: while it is there, a move that was interrupted starts again.
+  const left = readdirSync(memory(project))
+    .filter((name) => !["archive", "instructions.md", "log.json"].includes(name))
+    .map((name) => memory(project, name));
+  for (const path of [...paper, ...left, memory(project, "log.json")]) {
+    if (!existsSync(path)) continue;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        renameSync(path, join(target, path.split(/[\\/]/).at(-1)!));
+        break;
+      } catch (error) {
+        if (attempt === 15)
+          throw new Error(`Another program still uses ${path}. Close it, then resume.`, { cause: error });
+        await sleep(2_000);
+      }
+    }
+  }
+}
+
+/** Lists the inputs, converts documents to Markdown and records what this machine can run. */
+export async function intake(
+  project: string,
+): Promise<{ readonly documents: ReadonlyArray<string>; readonly files: number }> {
+  if (!existsSync(project)) throw new Error(`Folder not found: ${project}`);
+  await stopAll(project, { kind: "local" });
+  await archive(project);
+  mkdirSync(memory(project, "sources"), { recursive: true });
+  mkdirSync(memory(project, "runs"), { recursive: true });
+  const files = filesIn(project);
+  const documents: string[] = [];
+  if (instructions(project)) documents.push(relative(project, memory(project, "instructions.md")));
+  for (const file of files) {
+    const type = extname(file).toLowerCase();
+    if ([".md", ".txt", ".tex"].includes(type)) documents.push(file);
+    if (type !== ".docx" && type !== ".pdf") continue;
+    const target = memory(project, "sources", `${file.replace(/[\\/]/g, "-")}.md`);
+    const converted = await exec(
+      "uvx",
+      ["--from", "markitdown[docx,pdf]", "markitdown", join(project, file), "-o", target],
+      { timeoutMs: 600_000 },
+    );
+    if (converted.code !== 0)
+      throw new Error(`Could not read ${file}: ${converted.output.slice(-500)}`);
+    documents.push(relative(project, target));
+  }
+  if (documents.length === 0)
+    throw new Error("The folder holds no research plan (.md, .txt, .tex, .docx or .pdf), and no instructions were given.");
+  const gpu = await exec("nvidia-smi", ["--query-gpu=name,memory.total", "--format=csv,noheader"], { timeoutMs: 10_000 });
+  const disk = statfsSync(project);
+  writeFileSync(
+    memory(project, "environment.json"),
+    JSON.stringify(
+      {
+        platform: platform(),
+        cpu: cpus()[0]?.model,
+        threads: cpus().length,
+        memoryGb: Math.round(totalmem() / 1e9),
+        freeDiskGb: Math.round((disk.bavail * disk.bsize) / 1e9),
+        nvidiaGpu: gpu.code === 0 ? gpu.output.trim() : null,
+      },
+      null,
+      2,
+    ),
+  );
+  writeFileSync(
+    memory(project, "files.txt"),
+    files.map((file) => `${statSync(join(project, file)).size}\t${file}`).join("\n"),
+  );
+  return { documents, files: files.length };
+}
+
+// ---------------------------------------------------------------- experiments
+
+const posix = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
+
+function remote(compute: Extract<Compute, { kind: "ssh" }>, script: string) {
+  const [command, ...args] = compute.command;
+  return [command!, [...args, script]] as const;
+}
+
+/** Starts one attempt detached. Starting an attempt that already started does nothing. */
+export async function launch(
+  project: string,
+  compute: Compute,
+  experiment: Experiment,
+  attempt: number,
+): Promise<void> {
+  const dir = runDir(project, experiment.id);
+  mkdirSync(dir, { recursive: true });
+  if (compute.kind === "ssh") {
+    const at = `.research/runs/${experiment.id}`;
+    const script = `.research/remote/${experiment.id}.sh`;
+    mkdirSync(memory(project, "remote"), { recursive: true });
+    writeFileSync(
+      join(project, script),
+      [
+        `export RESEARCH_RUN_DIR="$PWD/${at}" PYTHONUTF8=1 PYTHONUNBUFFERED=1`,
+        `timeout ${Math.ceil(experiment.maxHours * 3600)} sh -c ${posix(experiment.command)} >> ${at}/log.txt 2>&1 & job=$!`,
+        `( while :; do date +%s > ${at}/beat && mv ${at}/beat ${at}/heartbeat; [ "$(cat ${at}/stop 2>/dev/null)" = ${attempt} ] && kill $job; sleep 5; done ) & beat=$!`,
+        `wait $job; code=$?; kill $beat; echo $code > ${at}/exit`,
+        "",
+      ].join("\n"),
+    );
+    const root = posix(compute.dir);
+    await pipe(
+      [
+        "tar",
+        [
+          "-czf",
+          "-",
+          ...["./.git", "./.venv", "./node_modules", "./.research/runs", "./.research/archive", "__pycache__"].map(
+            (path) => `--exclude=${path}`,
+          ),
+          ".",
+        ],
+      ],
+      remote(compute, `mkdir -p ${root} && tar -xzf - -C ${root}`),
+      project,
+    );
+    const [command, args] = remote(
+      compute,
+      `cd ${root} && mkdir -p ${at} && if [ "$(cat ${at}/attempt 2>/dev/null)" != ${attempt} ]; then cat ${at}/attempt > ${at}/stop 2>/dev/null; rm -f ${at}/exit ${at}/metrics.json; date +%s > ${at}/heartbeat; echo ${attempt} > ${at}/attempt; nohup sh ${script} > /dev/null 2>&1 < /dev/null & fi`,
+    );
+    const started = await exec(command, args);
+    if (started.code !== 0) throw new Error(started.output.slice(-2_000));
+    return;
+  }
+  const last = readJson(join(dir, "status.json"));
+  if (last?.attempt === attempt) return;
+  // One that only seemed lost, such as after the computer slept, must not run beside the next.
+  if (last?.status === "running") {
+    writeFileSync(join(dir, "stop"), String(last.attempt));
+    await sleep(STOP_MS);
+  }
+  rmSync(join(dir, "metrics.json"), { force: true });
+  const spec = join(dir, "spec.json");
+  writeFileSync(
+    spec,
+    JSON.stringify({ ...experiment, attempt, cwd: project, runDir: dir }, null, 2),
+  );
+  writeFileSync(
+    join(dir, "status.json"),
+    JSON.stringify({ attempt, status: "running", heartbeat: Date.now() }),
+  );
+  spawn(process.execPath, [join(here, "runner.mjs"), spec], {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true,
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+  }).unref();
+}
+
+/** Stops the experiments that still run, when nobody waits for them any more. */
+export async function stopAll(project: string, compute: Compute): Promise<void> {
+  if (compute.kind === "ssh") {
+    const [command, args] = remote(
+      compute,
+      `cd ${posix(compute.dir)} && for run in .research/runs/*/; do [ -f "$run/exit" ] || cp "$run/attempt" "$run/stop"; done`,
+    );
+    await exec(command, args);
+    return;
+  }
+  const runs = memory(project, "runs");
+  if (!existsSync(runs)) return;
+  for (const id of readdirSync(runs)) {
+    const status = readJson(join(runs, id, "status.json"));
+    if (status?.status === "running") writeFileSync(join(runs, id, "stop"), String(status.attempt));
+  }
+}
+
+/** What an ended experiment amounts to: it counts only with a readable metrics file. */
+export function outcome(project: string, id: string, exitCode: number, timedOut = false): RunState {
+  const dir = runDir(project, id);
+  const log = tail(join(dir, "log.txt"));
+  if (timedOut) return { status: "failed", detail: `Stopped at its time limit.\n${log}` };
+  if (exitCode !== 0) return { status: "failed", detail: `Exit code ${exitCode}.\n${log}` };
+  if (readJson(join(dir, "metrics.json")) === null)
+    return { status: "failed", detail: `No readable metrics.json was written.\n${log}` };
+  return { status: "succeeded", detail: "" };
+}
+
+export async function poll(project: string, compute: Compute, id: string): Promise<RunState> {
+  const dir = runDir(project, id);
+  if (compute.kind === "ssh") {
+    const at = `.research/runs/${id}`;
+    const root = posix(compute.dir);
+    const [command, args] = remote(
+      compute,
+      `cd ${root} && if [ -f ${at}/exit ]; then echo ended $(cat ${at}/exit); else echo running $(( $(date +%s) - $(cat ${at}/heartbeat) )); fi`,
+    );
+    const { code, output } = await exec(command, args);
+    if (code !== 0) throw new Error(output.slice(-2_000));
+    const [state, number] = output.trim().split("\n").at(-1)!.split(" ");
+    if (state === "running")
+      return Number(number) * 1000 > LOST_MS
+        ? { status: "lost", detail: "The remote process stopped without a result." }
+        : { status: "running", detail: "" };
+    await pipe(
+      remote(compute, `cd ${root} && tar -czf - --exclude=checkpoints ${at}`),
+      ["tar", ["-xzf", "-"]],
+      project,
+    );
+    return outcome(project, id, Number(number), Number(number) === 124);
+  }
+  const status = readJson(join(dir, "status.json"));
+  if (status?.status === "ended") return outcome(project, id, status.exitCode, status.timedOut);
+  return status !== null && Date.now() - status.heartbeat > LOST_MS
+    ? { status: "lost", detail: "The process stopped without a result." }
+    : { status: "running", detail: "" };
+}
+
+// ---------------------------------------------------------------- evidence
+
+/** Without xspace, TeX drops the space after a macro and prints "30seeds". */
+const MACRO_SETUP = "\\usepackage{xspace}\n\\xspaceaddexceptions{]\\%\\textendash}\n";
+
+const at = (value: unknown, path: string) =>
+  path
+    .split(".")
+    .reduce<unknown>((inner, key) => (inner as Record<string, unknown> | null)?.[key], value);
+
+/**
+ * Checks every claimed number against the result file it cites and writes the ones that hold as
+ * LaTeX macros, so the paper prints measured values only.
+ */
+export function checkClaims(project: string): ReadonlyArray<string> {
+  const claims = readJson(memory(project, "analysis", "claims.json"));
+  if (!Array.isArray(claims)) return ["analysis/claims.json is missing or is not a JSON array."];
+  if (claims.length === 0) return ["analysis/claims.json lists no claims."];
+  const problems: string[] = [];
+  const macros: string[] = [];
+  const seen = new Set<string>();
+  for (const claim of claims) {
+    const label = `Claim ${claim?.macro ?? JSON.stringify(claim)}`;
+    if (!/^[A-Za-z]+$/.test(claim?.macro ?? "")) problems.push(`${label}: macro must be letters only.`);
+    else if (seen.has(claim.macro)) problems.push(`${label}: macro is used twice.`);
+    else {
+      seen.add(claim.macro);
+      const measured = at(readJson(join(project, String(claim.source))), String(claim.path));
+      const digits = Number.isInteger(claim.digits) ? claim.digits : 2;
+      if (typeof claim.value !== "number" || typeof (claim.scale ?? 1) !== "number")
+        problems.push(`${label}: value and scale must be numbers.`);
+      else if (typeof measured !== "number")
+        problems.push(`${label}: ${claim.source} has no number at ${claim.path}.`);
+      else if (Math.abs(measured * (claim.scale ?? 1) - claim.value) > 0.5 * 10 ** -digits + 1e-9)
+        problems.push(`${label}: claims ${claim.value}, ${claim.source} holds ${measured}.`);
+      else
+        macros.push(
+          `\\newcommand{\\res${claim.macro}}{\\ensuremath{${(measured * (claim.scale ?? 1)).toFixed(digits)}}\\xspace}`,
+        );
+    }
+  }
+  if (problems.length === 0) {
+    mkdirSync(join(project, "paper"), { recursive: true });
+    writeFileSync(join(project, "paper", "numbers.tex"), `${MACRO_SETUP}${macros.join("\n")}\n`);
+  }
+  return problems;
+}
+
+const words = (title: string) =>
+  new Set(
+    title
+      .replace(/<[^>]+>|\\[a-zA-Z]+/g, " ")
+      .toLowerCase()
+      .normalize("NFKD")
+      .match(/[a-z0-9]{2,}/g) ?? [],
+  );
+export function sameTitle(left: string, right: string): boolean {
+  const [a, b] = [words(left), words(right)];
+  const shared = [...a].filter((word) => b.has(word)).length;
+  return shared > 0 && shared / Math.min(a.size, b.size) >= 0.8;
+}
+
+export function bibEntries(bib: string) {
+  return bib
+    .split(/^\s*@/m)
+    .slice(1)
+    .flatMap((raw) => {
+      const key = /^\w+\s*\{\s*([^,\s]+)/.exec(raw)?.[1];
+      const field = (name: string) => {
+        const start = new RegExp(`(?:^|[\\s,])${name}\\s*=\\s*`, "i").exec(raw);
+        if (!start) return undefined;
+        const rest = raw.slice(start.index + start[0].length);
+        if (rest[0] === '"') return rest.slice(1, rest.indexOf('"', 1));
+        if (rest[0] !== "{") return /^[^,\s}]+/.exec(rest)?.[0];
+        let depth = 0;
+        for (let index = 0; index < rest.length; index++) {
+          if (rest[index] === "{") depth++;
+          if (rest[index] === "}" && --depth === 0)
+            return rest.slice(1, index).replace(/[{}]/g, "");
+        }
+        return undefined;
+      };
+      return key
+        ? [{ key, title: field("title") ?? "", doi: field("doi"), eprint: field("eprint"), url: field("url") }]
+        : [];
+    });
+}
+
+async function publishedTitle(entry: ReturnType<typeof bibEntries>[number]) {
+  const arxiv =
+    /(\d{4}\.\d{4,5})/.exec(entry.eprint ?? "")?.[1] ??
+    /arxiv[./](?:abs\/|pdf\/)?(\d{4}\.\d{4,5})/i.exec(`${entry.doi ?? ""} ${entry.url ?? ""}`)?.[1];
+  const doi = entry.doi?.replace(/^https?:\/\/(dx\.)?doi\.org\//, "");
+  if (!arxiv && !doi) return null;
+  const response = await fetch(
+    arxiv
+      ? `https://export.arxiv.org/api/query?id_list=${arxiv}`
+      : `https://api.crossref.org/works/${encodeURIComponent(doi!)}`,
+    { signal: AbortSignal.timeout(20_000) },
+  );
+  if (response.status === 404) return "";
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  if (arxiv) return /<entry>[\s\S]*?<title>([\s\S]*?)<\/title>/.exec(await response.text())?.[1] ?? "";
+  const work = (await response.json()) as { message?: { title?: ReadonlyArray<string> } };
+  return work.message?.title?.[0] ?? "";
+}
+
+/** Checks that every cited key exists and that its DOI or arXiv id carries the cited title. */
+export async function checkCitations(
+  project: string,
+): Promise<{ readonly problems: ReadonlyArray<string>; readonly unchecked: ReadonlyArray<string> }> {
+  const paper = join(project, "paper");
+  const source = filesIn(paper)
+    .filter((file) => file.endsWith(".tex"))
+    .map((file) => readFileSync(join(paper, file), "utf8").replace(/(?<!\\)%.*$/gm, ""))
+    .join("\n");
+  const cited = new Set(
+    [...source.matchAll(/\\[a-zA-Z]*cite[a-zA-Z]*\*?(?:\[[^\]]*\])*\{([^}]+)\}/g)].flatMap((match) =>
+      match[1]!.split(",").map((key) => key.trim()),
+    ),
+  );
+  const bib = join(paper, "refs.bib");
+  const entries = existsSync(bib) ? bibEntries(readFileSync(bib, "utf8")) : [];
+  const problems = [...cited]
+    .filter((key) => !entries.some((entry) => entry.key === key))
+    .map((key) => `${key}: cited but absent from refs.bib.`);
+  if (cited.size === 0) problems.push("The paper cites nothing.");
+  const unchecked: string[] = [];
+  for (const entry of entries.filter((candidate) => cited.has(candidate.key))) {
+    try {
+      const title = await publishedTitle(entry);
+      if (title === null) unchecked.push(`${entry.key}: has neither a DOI nor an arXiv id.`);
+      else if (title === "") problems.push(`${entry.key}: its DOI or arXiv id does not exist.`);
+      else if (!sameTitle(title, entry.title))
+        problems.push(`${entry.key}: its identifier belongs to "${title.trim()}".`);
+    } catch (error) {
+      unchecked.push(`${entry.key}: lookup failed (${error instanceof Error ? error.message : error}).`);
+    }
+  }
+  return { problems, unchecked };
+}
+
+export async function compilePaper(
+  project: string,
+): Promise<{ readonly pdf: string | null; readonly log: string }> {
+  const paper = join(project, "paper");
+  const own = join(homedir(), "bin", platform() === "win32" ? "tectonic.exe" : "tectonic");
+  const { code, output } = await exec(existsSync(own) ? own : "tectonic", ["--keep-logs", "main.tex"], {
+    cwd: paper,
+    timeoutMs: 600_000,
+  });
+  if (code !== 0) return { pdf: null, log: output.slice(-LOG_TAIL) };
+  // tectonic exits cleanly with undefined references; only the TeX log names them.
+  const missing = readFileSync(join(paper, "main.log"), "utf8")
+    .replace(/\r?\n/g, " ")
+    .match(/(?:Citation|Reference) \S+ (?:on page \S+ )?undefined/g);
+  return missing === null
+    ? { pdf: join(paper, "main.pdf"), log: "" }
+    : { pdf: null, log: [...new Set(missing)].join("\n") };
+}

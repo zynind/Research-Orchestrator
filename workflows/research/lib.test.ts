@@ -1,0 +1,186 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+
+import * as lib from "./lib.ts";
+
+const local = { kind: "local" } as const;
+const project = () => {
+  const dir = mkdtempSync(join(tmpdir(), "research-"));
+  mkdirSync(join(dir, ".research", "runs"), { recursive: true });
+  return dir;
+};
+const finish = async (dir: string, compute: lib.Compute, id: string) => {
+  for (let look = 0; look < 60; look++) {
+    const state = await lib.poll(dir, compute, id);
+    if (state.status !== "running") return state;
+    await sleep(500);
+  }
+  throw new Error("The experiment did not end.");
+};
+const script = `const fs = require("node:fs");
+const dir = process.env.RESEARCH_RUN_DIR;
+fs.appendFileSync(dir + "/starts", "x");
+if (process.argv[2] === "fail") throw new Error("broken split");
+if (process.argv[2] !== "silent") fs.writeFileSync(dir + "/metrics.json", '{"f1":{"mean":0.8123}}');`;
+
+const bash = "C:/Program Files/Git/bin/bash.exe";
+// Without a server, "bash -c <script>" stands in for "ssh host <script>".
+const computes: ReadonlyArray<[string, (dir: string) => lib.Compute]> = [
+  ["local", () => local],
+  [
+    "ssh",
+    () => ({
+      kind: "ssh",
+      command: [existsSync(bash) ? bash : "bash", "-c"],
+      dir: mkdtempSync(join(tmpdir(), "remote-")).replaceAll("\\", "/"),
+    }),
+  ],
+];
+for (const [name, make] of computes) {
+  test(`${name}: an experiment succeeds only with its metrics`, { concurrency: true }, async () => {
+    const dir = project();
+    const compute = make(dir);
+    writeFileSync(join(dir, "job.cjs"), script);
+    const start = (id: string, mode: string) =>
+      lib.launch(dir, compute, { id, command: `node job.cjs ${mode}`, maxHours: 0.01 }, 1);
+    await start("ok", "ok");
+    assert.equal((await finish(dir, compute, "ok")).status, "succeeded");
+    await start("ok", "ok");
+    await sleep(500);
+    assert.equal((await finish(dir, compute, "ok")).status, "succeeded");
+    assert.equal(readFileSync(join(dir, ".research/runs/ok/starts"), "utf8"), "x", "started once");
+    await start("bad", "fail");
+    const bad = await finish(dir, compute, "bad");
+    assert.equal(bad.status, "failed");
+    assert.match(bad.detail, /broken split/);
+    await start("silent", "silent");
+    assert.match((await finish(dir, compute, "silent")).detail, /metrics\.json/);
+  });
+}
+
+test("local: a run past its time limit is stopped", async () => {
+  const dir = project();
+  await lib.launch(
+    dir,
+    local,
+    { id: "slow", command: 'node -e "setTimeout(() => {}, 60000)"', maxHours: 2 / 3600 },
+    1,
+  );
+  assert.match((await finish(dir, local, "slow")).detail, /time limit/);
+});
+
+test("local: a run whose process vanished is lost", async () => {
+  const dir = project();
+  mkdirSync(join(dir, ".research/runs/gone"));
+  writeFileSync(
+    join(dir, ".research/runs/gone/status.json"),
+    JSON.stringify({ attempt: 1, status: "running", heartbeat: Date.now() - 600_000 }),
+  );
+  assert.equal((await lib.poll(dir, local, "gone")).status, "lost");
+});
+
+test("claims must match their result files", () => {
+  const dir = project();
+  mkdirSync(join(dir, ".research/analysis"));
+  writeFileSync(join(dir, "r.json"), '{"f1":{"mean":0.8123}}');
+  const claim = { macro: "FOne", value: 81.23, digits: 2, scale: 100, source: "r.json", path: "f1.mean" };
+  const write = (claims: unknown) =>
+    writeFileSync(join(dir, ".research/analysis/claims.json"), JSON.stringify(claims));
+  write([{ ...claim, value: 85 }]);
+  assert.match(lib.checkClaims(dir)[0]!, /claims 85/);
+  write([{ ...claim, path: "f1.max" }]);
+  assert.match(lib.checkClaims(dir)[0]!, /no number/);
+  write([claim]);
+  assert.deepEqual(lib.checkClaims(dir), []);
+  assert.match(
+    readFileSync(join(dir, "paper/numbers.tex"), "utf8"),
+    /\\newcommand\{\\resFOne\}\{\\ensuremath\{81\.23\}\\xspace\}/,
+  );
+});
+
+test("shared memory replaces an entry written twice", () => {
+  const dir = project();
+  const entry = { key: "a", stage: "Plan", summary: "First", decisions: ["Use F1"], next: "Code" };
+  lib.remember(dir, entry);
+  lib.remember(dir, { ...entry, summary: "Second" });
+  const state = readFileSync(join(dir, ".research/STATE.md"), "utf8");
+  assert.ok(state.includes("Second") && !state.includes("First"));
+  assert.equal(state.match(/Use F1/g)!.length, 1);
+});
+
+test("what the person asks reaches the plan and the shared memory", async () => {
+  const dir = project();
+  mkdirSync(join(dir, ".research"), { recursive: true });
+  writeFileSync(join(dir, ".research/instructions.md"), "- Study memes only.\n");
+  const { documents } = await lib.intake(dir);
+  assert.ok(documents.includes(join(".research", "instructions.md")));
+  lib.remember(dir, { key: "a", stage: "Plan", summary: "S", decisions: [], next: "Code" });
+  assert.match(
+    readFileSync(join(dir, ".research/STATE.md"), "utf8"),
+    /## Instructions from the person\n\n- Study memes only\.\n\n## Next/,
+  );
+});
+
+test("citations are checked against Crossref and arXiv", async () => {
+  const dir = project();
+  mkdirSync(join(dir, "paper"));
+  writeFileSync(join(dir, "paper/main.tex"), "\\citep{bert,wrong} \\cite[p.~1]{absent} % \\cite{old}");
+  writeFileSync(
+    join(dir, "paper/refs.bib"),
+    `@inproceedings{bert, title = {{BERT}: Pre-training of Deep Bidirectional Transformers for Language Understanding}, doi = {10.18653/v1/N19-1423}}
+@article{wrong, title={An Invented Study of Memes}, eprint={1706.03762}}`,
+  );
+  const { problems, unchecked } = await lib.checkCitations(dir);
+  assert.deepEqual(unchecked, []);
+  assert.equal(problems.length, 2);
+  assert.match(problems.join("\n"), /absent: cited but absent[\s\S]*wrong: its identifier belongs to "Attention/);
+});
+
+test("the paper compiles, and an undefined citation is reported", async () => {
+  const dir = project();
+  mkdirSync(join(dir, "paper"));
+  const write = (body: string) =>
+    writeFileSync(
+      join(dir, "paper/main.tex"),
+      `\\documentclass{article}\\begin{document}${body}\\end{document}`,
+    );
+  write("Hello.");
+  assert.ok((await lib.compilePaper(dir)).pdf);
+  write("Hello \\cite{nobody}.");
+  assert.equal((await lib.compilePaper(dir)).pdf, null);
+});
+
+for (const [name, make] of computes) {
+  test(`${name}: experiments stop when the research is cancelled`, { concurrency: true }, async () => {
+    const dir = project();
+    const compute = make(dir);
+    writeFileSync(join(dir, "slow.cjs"), 'setInterval(() => require("node:fs").writeFileSync(process.env.RESEARCH_RUN_DIR + "/tick", String(Date.now())), 200);');
+    await lib.launch(dir, compute, { id: "slow", command: "node slow.cjs", maxHours: 1 }, 1);
+    await sleep(3_000);
+    assert.equal((await lib.poll(dir, compute, "slow")).status, "running");
+    await lib.stopAll(dir, compute);
+    assert.equal((await finish(dir, compute, "slow")).status, "failed");
+  });
+}
+
+test("a new research in the same folder does not see the results of the last", async () => {
+  const dir = project();
+  writeFileSync(join(dir, "plan.md"), "# Plan");
+  writeFileSync(join(dir, ".research/instructions.md"), "- Keep me");
+  mkdirSync(join(dir, "paper"));
+  writeFileSync(join(dir, "paper/main.tex"), "template");
+  await lib.intake(dir);
+  assert.ok(existsSync(join(dir, "paper/main.tex")), "a template of the person stays");
+  mkdirSync(join(dir, ".research/runs/main"));
+  writeFileSync(join(dir, ".research/runs/main/metrics.json"), "{}");
+  lib.remember(dir, { key: "paper", stage: "Paper", summary: "", decisions: ["old"], next: "" });
+  const { documents } = await lib.intake(dir);
+  assert.ok(!existsSync(join(dir, ".research/runs/main")) && !existsSync(join(dir, ".research/STATE.md")));
+  assert.ok(!existsSync(join(dir, "paper")));
+  assert.equal(lib.instructions(dir), "- Keep me");
+  assert.deepEqual(documents.map((file) => file.replaceAll("\\", "/")), [".research/instructions.md", "plan.md"]);
+});
