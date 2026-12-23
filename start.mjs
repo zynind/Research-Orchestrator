@@ -28,6 +28,9 @@ const extra = [join(homedir(), ".local/bin"), ...(windows ? [] : ["/opt/homebrew
 const env = {
   ...process.env,
   T3CODE_WORKFLOWS: join(root, "workflows"),
+  // A study's threads are long, and a small window in the person's own Claude settings makes them
+  // compact until they fail. Claude Code lowers this to the model's own limit.
+  CLAUDE_CODE_AUTO_COMPACT_WINDOW: process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW ?? "500000",
   [pathKey]: [join(root, "tools"), process.env[pathKey], ...extra].filter(Boolean).join(delimiter),
 };
 

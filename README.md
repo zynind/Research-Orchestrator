@@ -88,7 +88,7 @@ You are asked to approve at three points: the design, after the pilot, and the p
 
 In Research mode, Settings shows only what research uses: agents, models, tools, and preferences. All other settings are in Code mode.
 
-Claude also follows your own Claude Code settings. If a study pauses because "the context refilled too quickly after compaction", raise **Auto-compact after** in Code mode, under Settings > Providers > Claude, then resume the study.
+The app lets Claude's context grow to 500,000 tokens, or the model's own limit if that is lower, before it is compacted. To change this, use **Auto-compact after** in Code mode, under Settings > Providers > Claude. Codex and Gemini use the limits of their models.
 
 Use one folder for one study. Memory, results, and the paper are stored per folder. Researching again in the same folder moves the old memory, results, and paper to `.research/archive`.
 

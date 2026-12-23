@@ -7,6 +7,8 @@ $root = $PSScriptRoot
 $data = Join-Path $root '.t3-dev'
 $server = Join-Path $root 't3code\apps\server\dist\bin.mjs'
 $env:T3CODE_WORKFLOWS = Join-Path $root 'workflows'
+# As in start.mjs: a small window in your own Claude settings makes long studies fail.
+if (-not $env:CLAUDE_CODE_AUTO_COMPACT_WINDOW) { $env:CLAUDE_CODE_AUTO_COMPACT_WINDOW = '500000' }
 $env:PATH = "$(Join-Path $root 't3code\node_modules\.bin');$env:PATH"
 Set-Location (Join-Path $root 't3code')
 if ($Dev) {
