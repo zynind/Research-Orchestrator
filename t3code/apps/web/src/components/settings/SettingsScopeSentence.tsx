@@ -59,9 +59,11 @@ import {
   settingsScopeEnvironmentLabels,
   settingsScopeProjectMachines,
 } from "./settingsScopeAxis";
+import { useResearchMode } from "../sidebar/researchMode";
 import { useRenderedSettingsPathname } from "./useRenderedSettingsPathname";
 
 export const SETTINGS_DEVICE_ONLY_PATHS: ReadonlySet<string> = new Set([
+  "/settings/research",
   "/settings/general",
   "/settings/appearance",
   "/settings/chat",
@@ -86,7 +88,9 @@ export function SettingsScopeSentence() {
   const scope = useOptionalSettingsScope();
   const pathname = useRenderedSettingsPathname();
   const { environments } = useEnvironments();
-  if (scope === null || SETTINGS_DEVICE_ONLY_PATHS.has(pathname)) return null;
+  const research = useResearchMode();
+  // Research settings apply to the whole server, so there is nothing to choose.
+  if (scope === null || research || SETTINGS_DEVICE_ONLY_PATHS.has(pathname)) return null;
   const props: SettingsScopeMenuProps = {
     value: scope.search,
     singleEnvironment: scope.singleEnvironment,

@@ -14,11 +14,13 @@ import { usePeerLinkHosts } from "~/state/peerLinks";
 import { hasMcpFailuresAtom } from "~/state/presentation";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
+import { useResearchMode } from "../sidebar/researchMode";
 import { isWslSettingsRowVisible } from "./ConnectionsSettings.logic";
 import { isProviderSettingsEnvironmentAvailable } from "./ProviderSettingsPanel.logic";
 import {
   filterAvailableSettingsSearchItems,
   getThreadAutoSettlementSearchAvailability,
+  isSettingInMode,
 } from "./settingsSearch";
 
 /** Any environment whose server enables secret providers; gates the Secrets page, nav and search. */
@@ -94,6 +96,7 @@ export function useAvailableSettingsSearchItems() {
   const wslSettingsRowVisible =
     isWslSettingsRowVisible({ state: desktopWsl.data, error: desktopWsl.error }) === true;
 
+  const research = useResearchMode();
   return filterAvailableSettingsSearchItems({
     localEnvironmentDisabled,
     hasCloudPublicConfig: cloudPublicConfig,
@@ -110,5 +113,5 @@ export function useAvailableSettingsSearchItems() {
     hasPrimaryEnvironment: primaryEnvironmentId !== null,
     hasSecretProvidersEnvironment,
     hasMcpGatewayEnvironment,
-  });
+  }).filter((item) => isSettingInMode(item, research));
 }

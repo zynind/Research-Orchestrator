@@ -12,7 +12,7 @@ export const Route = createFileRoute("/_chat/research")({
       raw.tab === "progress" ||
       raw.tab === "experiments" ||
       raw.tab === "paper" ||
-      raw.tab === "memory"
+      raw.tab === "documents"
         ? raw.tab
         : undefined,
     thread: text(raw.thread),

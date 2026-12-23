@@ -2,10 +2,35 @@ import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { CodeXmlIcon, FlaskConicalIcon } from "lucide-react";
 
+import type { EnvironmentId } from "@t3tools/contracts";
+
+import { arrangeRuns } from "../research/research.logic";
+import { useResearchActions } from "../research/useResearchActions";
+import { useResearchEnvironmentId, useResearchRuns } from "../research/useResearchRuns";
 import { useSidebarMobile } from "../ui/sidebar";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { useWorkflowEnvironmentIds } from "../workflows/useWorkflowEnvironmentIds";
 import { useNavigateToMainApp } from "./mainAppLocation";
+
+/** Marks the switch while a study has news, which its list shows once it is open. */
+function ResearchDot() {
+  const environmentId = useResearchEnvironmentId();
+  return environmentId === null ? null : <UnreadDot environmentId={environmentId} />;
+}
+
+function UnreadDot({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const { nodes } = useResearchRuns(environmentId);
+  const { entries, unread } = useResearchActions(environmentId);
+  const { pinned, active } = arrangeRuns(nodes, entries, Date.now());
+  return [...pinned, ...active].some(unread) ? (
+    <span
+      role="img"
+      aria-label={gt({ context: "research with news" })`Unread`}
+      className="size-2 shrink-0 rounded-full bg-primary"
+    />
+  ) : null;
+}
 
 /** Switches between the threads and the research runs, on servers that have workflows on. */
 export function SidebarModeSwitch({ research }: { readonly research: boolean }) {
@@ -34,6 +59,7 @@ export function SidebarModeSwitch({ research }: { readonly research: boolean }) 
       <Toggle value="research">
         <FlaskConicalIcon />
         <T context="app mode for research projects">Research</T>
+        {research ? null : <ResearchDot />}
       </Toggle>
     </ToggleGroup>
   );

@@ -96,6 +96,20 @@ describe("workflow route", () => {
     ]);
   });
 
+  it("leaves a sign-in that bills per use to the person", () => {
+    for (const type of ["apiKey", "bedrock", "customEndpoint"]) {
+      const paid = { ...claude, auth: { status: "authenticated" as const, type } };
+      expect(names(withWorkflowRoute(unset, [paid, codex, gemini]))).toEqual([
+        "gpt-test",
+        "gemini-test",
+      ]);
+      const mine = { instanceId: claude.instanceId, model: "opus-mine" };
+      expect(
+        names(withWorkflowRoute({ defaultModelSelection: null, autoRoutePool: [mine] }, [paid])),
+      ).toEqual(["opus-mine"]);
+    }
+  });
+
   it("keeps the default model and the order a person chose", () => {
     const mine = { instanceId: codex.instanceId, model: "gpt-mine" };
     expect(names(withWorkflowRoute({ ...unset, defaultModelSelection: mine }, all))).toEqual([

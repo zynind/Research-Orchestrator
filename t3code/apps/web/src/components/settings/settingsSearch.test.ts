@@ -4,7 +4,9 @@ import { mSource, type Msg } from "gt-react";
 import {
   filterAvailableSettingsSearchItems,
   getSettingsSearchTargetScope,
+  isSettingInMode,
   isSettingsSearchScopeAvailable,
+  RESEARCH_SETTINGS_NAV_GROUPS,
   searchSettings,
   settingsNavGroups,
   SETTINGS_NAV_LABELS,
@@ -42,6 +44,15 @@ const ITEMS: ReadonlyArray<SettingsSearchItem> = [
     to: "/settings/general",
   },
 ];
+
+it("shows only what research uses in Research mode, and leaves its page out of Code mode", () => {
+  const pages = RESEARCH_SETTINGS_NAV_GROUPS.flatMap(({ paths }) => paths);
+  expect(pages).toEqual(["/settings/research", "/settings/tools"]);
+  expect(ITEMS.filter((item) => isSettingInMode(item, true))).toEqual([]);
+  expect(ITEMS.filter((item) => isSettingInMode(item, false))).toEqual(ITEMS);
+  expect(isSettingInMode({ to: "/settings/research" }, true)).toBe(true);
+  expect(isSettingInMode({ to: "/settings/research" }, false)).toBe(false);
+});
 
 describe("searchSettings", () => {
   it("matches titles, sections, and remembered setting details", () => {

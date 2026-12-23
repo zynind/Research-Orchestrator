@@ -28,11 +28,11 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { Textarea } from "../ui/textarea";
 import { Switch } from "../ui/switch";
 import { FolderDialog } from "./FolderDialog";
-import { folderKey, modelLabel, RESEARCH_WORKFLOW } from "./research.logic";
+import { folderKey, modelLabel, RESEARCH_TOOLS, RESEARCH_WORKFLOW } from "./research.logic";
 import { useAddInstruction } from "./useAddInstruction";
 
+const COLAB = RESEARCH_TOOLS.colab;
 type ComputeKind = "local" | "ssh" | "colab";
-const COLAB_MCP = "colab-mcp";
 const LANGUAGES = { English: "English", Indonesian: "Bahasa Indonesia" } as const;
 
 function Row({
@@ -70,7 +70,7 @@ export function NewResearch({
   const route = withWorkflowRoute(settings, providers);
   const chain = autoRouteChain(route);
   const onlyProvider = new Set(chain.map(({ instanceId }) => instanceId)).size < 2;
-  const hasColab = settings.mcpServers[COLAB_MCP]?.enabled === true;
+  const hasColab = settings.mcpServers[COLAB.name]?.enabled === true;
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
   const createProject = useAtomCommand(projectEnvironment.create, { reportFailure: false });
   const start = useAtomCommand(serverEnvironment.startWorkflow, {
@@ -262,15 +262,7 @@ export function NewResearch({
             onClick={() =>
               updateSettings({
                 mcpServers: {
-                  [COLAB_MCP]: {
-                    enabled: true,
-                    transport: {
-                      type: "stdio",
-                      command: "uvx",
-                      args: ["git+https://github.com/googlecolab/colab-mcp"],
-                      env: [],
-                    },
-                  },
+                  [COLAB.name]: COLAB.config,
                 },
               })
             }
@@ -314,16 +306,20 @@ export function NewResearch({
                 ? modelLabel(route.defaultModelSelection, providers)
                 : gt`No agent is signed in`}
           </span>
-          <Link to="/settings/threads" className="shrink-0 underline underline-offset-2">
+          <Link
+            to="/settings/research"
+            hash="research-models"
+            className="shrink-0 underline underline-offset-2"
+          >
             <T>Change</T>
           </Link>
         </div>
         {onlyProvider ? (
           <p role="status" className="mt-1.5 text-sm text-warning-foreground">
             <T>
-              Sign in to a second agent, such as Claude Code, Codex, or Antigravity, in Settings
-              &gt; Providers. With only one, the same provider reviews its own work, and research
-              waits when its quota runs out.
+              Sign in to a second agent, such as Claude Code, Codex, or Antigravity, in Settings.
+              With only one, the same provider reviews its own work, and research waits when its
+              quota runs out.
             </T>
           </p>
         ) : null}

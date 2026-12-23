@@ -18,6 +18,7 @@ import { commandLabel } from "./KeybindingsSettings.logic";
 import type { ResolvedSettingsScope } from "./settingsScope";
 
 export type SettingsPath =
+  | "/settings/research"
   | "/settings/projects"
   | "/settings/general"
   | "/settings/diagnostics"
@@ -102,6 +103,7 @@ export interface SettingsSearchAvailability {
 }
 
 export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
+  "/settings/research": msg("Research"),
   "/settings/diagnostics": msg("Diagnostics"),
   "/settings/projects": msg("Projects"),
   "/settings/general": msg("General"),
@@ -181,6 +183,21 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     paths: ["/settings/maintenance", "/settings/labs", "/settings/about", "/settings/archived"],
   },
 ];
+
+/** What Settings holds while the app is on Research; the other pages are for coding. */
+export const RESEARCH_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
+  {
+    heading: msg("Research"),
+    headingHidden: true,
+    paths: ["/settings/research", "/settings/tools"],
+  },
+];
+
+/** Whether a search result belongs to the mode the app is in. */
+export const isSettingInMode = ({ to }: Pick<SettingsSearchItem, "to">, research: boolean) =>
+  research
+    ? RESEARCH_SETTINGS_NAV_GROUPS.some(({ paths }) => paths.includes(to))
+    : to !== "/settings/research";
 
 /**
  * Sidebar groups. Secrets shows only when some environment's server enables secret providers, and
@@ -273,6 +290,30 @@ const SOURCE_CONTROL_HOST_TERMS = sourceControlClients.definitions
   .join(" ");
 
 const SETTINGS_SEARCH_ITEMS = [
+  {
+    id: "research-agents",
+    title: msg("Agents"),
+    to: "/settings/research",
+    searchTerms: [msg("sign in account claude codex chatgpt gemini antigravity provider")],
+  },
+  {
+    id: "research-models",
+    title: msg("Models"),
+    to: "/settings/research",
+    searchTerms: [msg("order usage limit take over")],
+  },
+  {
+    id: "research-tools",
+    title: msg("Tools"),
+    to: "/settings/research",
+    searchTerms: [msg("undermind literature papers google colab mcp")],
+  },
+  {
+    id: "research-preferences",
+    title: msg("Preferences"),
+    to: "/settings/research",
+    searchTerms: [msg("notifications appearance theme dark language")],
+  },
   {
     id: "storage-worktree-keep-when",
     targetId: "storage-worktrees",
@@ -1759,6 +1800,7 @@ export type SettingsSearchItemId = (typeof SETTINGS_SEARCH_ITEMS)[number]["id"];
 const SEARCH_ITEMS_BY_ID = new Map(SETTINGS_SEARCH_ITEMS.map((item) => [item.id, item] as const));
 
 const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScope | null>> = {
+  "/settings/research": null,
   "/settings/diagnostics": "environment",
   "/settings/projects": "project",
   "/settings/general": null,

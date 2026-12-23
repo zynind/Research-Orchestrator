@@ -37,6 +37,8 @@ const Experiment = Schema.Struct({
 });
 const Design = Schema.Struct({ ...Report, experiments: Schema.Array(Experiment) });
 const Review = Schema.Struct({
+  /** Whether the reviewer got through every check it was given. */
+  complete: Schema.Boolean,
   verdict: Schema.Literals(["approved", "changes_needed"]),
   summary: Schema.String,
   issues: Schema.Array(
@@ -53,10 +55,20 @@ const Analysis = Schema.Struct({
   decision: Schema.Literals(["proceed", "add_experiments", "finish", "ask_person"]),
   question: Schema.String,
   experiments: Schema.Array(Experiment),
+  /** Ids of planned main experiments that should not run after all. */
+  drop: Schema.Array(Schema.String),
 });
+const Repair = Schema.Struct({ ...Report, restart: Schema.Boolean });
+const ColabRun = Schema.Struct({ ...Report, available: Schema.Boolean });
+const Comparison = Schema.Struct({ summary: Schema.String, invalid: Schema.Array(Schema.String) });
 const RunState = Schema.Struct({
   status: Schema.Literals(["running", "succeeded", "failed", "lost"]),
   detail: Schema.String,
+  metrics: Schema.optional(Schema.String),
+});
+const CodeState = Schema.Struct({
+  version: Schema.String,
+  runs: Schema.Array(Schema.Struct({ id: Schema.String, version: Schema.String })),
 });
 const Problems = Schema.Array(Schema.String);
 
@@ -68,24 +80,30 @@ const common = (project: string) => `You are one of several agents working on th
 - Read .research/STATE.md first, when it is there. It holds what is done, what was decided, and what comes next. The coordinator writes it from the summary, decisions and next step you submit, so do not edit it. Write them for an agent that has seen nothing else.
 - .research/instructions.md, when it is there, holds what the person asks for. Read it again at the start of every turn. It overrides the plan, and a later entry overrides an earlier one.
 - The person can write to you in this thread at any time. Follow what they say, and add anything that also concerns later work to .research/instructions.md as a new list item at the end, so that the next agents follow it too.
-- .research/sources/ holds the input documents as Markdown. .research/environment.json describes this computer.
+- .research/sources/ holds the input documents as Markdown. .research/environment.json describes this computer and, when experiments run on another machine, that machine too.
 - Never invent data, results, or references. If something is missing, say so in your result.
 - Keep the original input files unchanged.
+- Metrics, results, predictions and logs can be large and would fill your context. Never print or read one whole: take the numbers you need with a short script.
 - Do not start experiments that take longer than 10 minutes. The coordinator runs those.`;
 
 const RULES = `Each experiment has an id (letters, digits, - and _), a phase (pilot or main), its purpose, one shell command that runs from the project folder, and maxHours, a hard time limit.
 
 - The command must work unattended and use the environment the code sets up, such as "uv run python experiments/train.py --condition A --seed 1".
-- It gets the folder RESEARCH_RUN_DIR and must write metrics.json there as its last action: plain JSON with every number the analysis needs. Without that file the experiment counts as failed.
+- It gets the folder RESEARCH_RUN_DIR and must write metrics.json there as its last action: plain JSON with every number the analysis needs. Without that file the experiment counts as failed. Its key "summary" is an object with the few numbers that matter most, under short plain names, such as {"macro_f1 raw": 0.81}.
+- Everything the analysis or a figure may need later is saved there too, as small CSV or JSON files outside checkpoints/: the prediction for every evaluated example (its id, label, prediction, and score) and the training curve per epoch.
+- A pilot reports validation metrics only. Test data is touched by main experiments alone.
 - It must save checkpoints to RESEARCH_RUN_DIR/checkpoints and continue from them when it is started again.
 - Split work so that one experiment takes at most a few hours. Prefer one experiment per condition and seed.`;
 
 const list = (lines: ReadonlyArray<string>) => lines.map((line) => `- ${line}`).join("\n");
-const reviewTask = (what: string, checks: ReadonlyArray<string>) =>
+const BLOCKING =
+  "when it would make a result wrong, unfair, or impossible to reproduce, or when a claim lacks evidence";
+const reviewTask = (what: string, checks: ReadonlyArray<string>, blocking = BLOCKING) =>
   [
     `Review another agent's work: ${what}`,
     `Check by reading the files and running quick commands, not by trusting its summary:\n${list(checks)}`,
-    'Change no project file. An issue is "blocking" only when it would make a result wrong, unfair, or impossible to reproduce, or when a claim lacks evidence. Name the file and line as evidence. Approve when nothing is blocking.',
+    `Change no project file. An issue is "blocking" only ${blocking}. List everything else worth improving as "minor". Name the file and line as evidence. Approve when nothing is blocking.`,
+    "Go through every check before you submit. A check you have not done is work left for you, not an issue: do it, and set complete to false only when something outside your control stops you.",
   ].join("\n\n");
 
 /** The parts of the implementation, in the order they are built and reviewed. */
@@ -119,6 +137,7 @@ const PARTS = [
       "The code does what .research/plan.md says for every condition, and every experiment command exists.",
       "Metrics are computed correctly; recompute one by hand on a small sample.",
       "Seeds, checkpoints, and resuming work, and metrics.json is written last.",
+      "Each run saves its predictions per example and its training curve in RESEARCH_RUN_DIR, outside checkpoints/, and a pilot does not touch the test data.",
       "The tests pass.",
     ],
   },
@@ -160,7 +179,7 @@ workflow(
   "research",
   {
     // Raise it when a question's choices change: a run already waiting would refuse every answer.
-    version: 5,
+    version: 7,
     payload: Schema.Struct({
       /** Absolute path of the project folder. It holds at least the research plan. */
       project: Schema.String,
@@ -213,18 +232,45 @@ workflow(
       checks: ReadonlyArray<string>,
       returns: any = Work,
       first?: any,
+      how: {
+        /** When an issue blocks, in place of the usual rule. */
+        readonly blocking?: string;
+        /** Whether the author also gets the minor issues once nothing blocks. */
+        readonly polish?: boolean;
+        /** Work of the coordinator before each look, by its step name. */
+        readonly before?: (round: number) => any;
+      } = {},
     ) {
       let latest = first;
       unsettled = [];
       for (let round = 1; ; round++) {
-        const review = yield* agent(`${key}/review/${round}`, {
+        if (how.before) yield* how.before(round);
+        let review = yield* agent(`${key}/review/${round}`, {
           ...options,
           title: `Review: ${stage} (${round})`,
           reviewOf: thread,
           reviewTurn: reviews++,
-          brief: brief(reviewTask(what, checks)),
+          brief: brief(reviewTask(what, checks, how.blocking)),
           returns: Review,
         });
+        for (let more = 1; !review.value.complete && more <= FIXES; more++) {
+          review = yield* agent(`${key}/review/${round}/more/${more}`, {
+            thread: review.thread,
+            timeout: options.timeout,
+            brief: "You submitted this review before it was finished. Do the checks that are left now, then submit the whole review again.",
+            returns: Review,
+          });
+        }
+        if (!review.value.complete) {
+          // The author cannot fix a review, so the person hears that this one is missing.
+          unsettled = [`The review was not finished: ${review.value.summary}`];
+          yield* remember(`${key}/review/${round}`, `Review of ${stage}, round ${round}`, {
+            summary: review.value.summary,
+            decisions: [`${stage} was not fully reviewed.`],
+            next: `Continue after ${stage}.`,
+          });
+          return latest;
+        }
         const blocking = review.value.issues.filter((issue) => issue.severity === "blocking");
         const settled = review.value.verdict === "approved" || blocking.length === 0;
         yield* remember(`${key}/review/${round}`, `Review of ${stage}, round ${round}`, {
@@ -239,15 +285,17 @@ workflow(
           next: settled || round > FIXES ? `Continue after ${stage}.` : `Fix the review of ${stage}.`,
         });
         if (!settled && round > FIXES) unsettled = blocking.map((issue) => issue.problem);
-        if (settled || round > FIXES) return latest;
+        const polishing = settled && how.polish === true && review.value.issues.length > 0;
+        if (!polishing && (settled || round > FIXES)) return latest;
         const fixed = yield* agent(`${key}/fix/${round}`, {
           thread,
           timeout: options.timeout,
-          brief: `A reviewer found blocking issues in your work. Fix each one, or explain in your summary why it is not an issue. Submit your complete updated result.\n\n${JSON.stringify(blocking, null, 2)}`,
+          brief: `A reviewer looked at your work. Fix each blocking issue, or explain in your summary why it is not one. Fix the minor ones too where that does not weaken the work. Submit your complete updated result. Its summary describes the whole work as it now is, for a person who has not seen the review.\n\n${JSON.stringify(review.value.issues, null, 2)}`,
           returns,
         });
         latest = fixed.value;
         yield* remember(`${key}/fix/${round}`, `${stage}, fix ${round}`, fixed.value);
+        if (polishing) return latest;
       }
     });
 
@@ -271,73 +319,131 @@ workflow(
       return { choice, reason: reason ?? "" };
     });
 
-    /** Runs one experiment to its end; its code's author repairs it when it fails. */
-    const execute = Effect.fn(function* (experiment: typeof Experiment.Type, coder: any) {
-      const base = `run/${experiment.id}`;
-      if (compute.kind === "colab") {
-        yield* agent(`${base}/colab`, {
-          ...options,
-          title: `Colab experiment: ${experiment.id}`,
-          quiet: "30 minutes",
-          brief: brief(
-            `Run this experiment in Google Colab with the Colab MCP tools, wait for it to finish, and copy its metrics.json and log to .research/runs/${experiment.id}/. Call open_colab_browser_connection first: it opens a notebook in the browser of this computer, where the person may have to sign in to Google. When it returns false, wait a minute and call it again, up to 10 times. If the Colab tools are not available to you, say so and submit without a metrics file.`,
-            JSON.stringify(experiment, null, 2),
-          ),
-          returns: Work,
-        });
-        return yield* step(
-          `${base}/result`,
-          { returns: RunState },
-          run(() => lib.outcome(project, experiment.id, 0)),
+    /** The last attempt of each experiment, and what the metrics of its successful run hash to. */
+    const attempts = new Map<string, number>();
+    const metrics: Record<string, string> = {};
+
+    /** One attempt in Colab, which only an agent can reach. */
+    const inColab = Effect.fn(function* (
+      experiment: typeof Experiment.Type,
+      base: string,
+      attempt: number,
+      fresh: boolean,
+      thread: any,
+    ) {
+      yield* step(
+        `${base}/${attempt}/start`,
+        { returns: Schema.Void },
+        run(() => lib.prepare(project, experiment.id, attempt, fresh)),
+      );
+      const ran = yield* agent(`${base}/${attempt}/colab`, {
+        ...(thread === undefined
+          ? { ...options, title: `Colab experiment: ${experiment.id}` }
+          : { thread, timeout: options.timeout }),
+        quiet: "30 minutes",
+        brief: brief(
+          `Run this experiment in Google Colab with the Colab MCP tools, wait for it to finish, and copy its metrics.json, its log.txt, and the other small result files to .research/runs/${experiment.id}/. Use the code as it is in this folder now${
+            fresh ? ", and start without old checkpoints" : ""
+          }. Never write metrics.json yourself: it only counts when the experiment wrote it. Call open_colab_browser_connection first: it opens a notebook in the browser of this computer, where the person may have to sign in to Google. When it returns false, wait a minute and call it again, up to 10 times. available is false only when the Colab tools are not there or the connection never opened; then submit without a metrics file.`,
+          JSON.stringify(experiment, null, 2),
+        ),
+        returns: ColabRun,
+      });
+      const state = yield* step(
+        `${base}/${attempt}/result`,
+        { returns: RunState },
+        run(() => lib.outcome(project, experiment.id, 0)),
+      );
+      return { state, thread: ran.thread, available: ran.value.available };
+    });
+
+    /** Starts one attempt on this computer or over SSH and waits for its end. */
+    const onMachine = Effect.fn(function* (
+      experiment: typeof Experiment.Type,
+      base: string,
+      attempt: number,
+      fresh: boolean,
+    ) {
+      yield* step(
+        `${base}/${attempt}/start`,
+        { returns: Schema.Void, retry: { times: 2 } },
+        run(() => lib.launch(project, compute, experiment, attempt, fresh)),
+      );
+      let state: typeof RunState.Type = { status: "running", detail: "" };
+      for (let look = 1; state.status === "running"; look++) {
+        yield* sleep(`${base}/${attempt}/wait/${look}`, POLLS[Math.min(look, POLLS.length) - 1]!);
+        state = yield* step(
+          `${base}/${attempt}/look/${look}`,
+          { returns: RunState, retry: { times: 5, schedule: Schedule.exponential("2 seconds") } },
+          run(() => lib.poll(project, compute, experiment.id)),
         );
       }
+      return state;
+    });
+
+    /** Runs one experiment to its end; its code's author repairs it when it fails. */
+    const execute = Effect.fn(function* (
+      experiment: typeof Experiment.Type,
+      coder: any,
+      invalid: boolean,
+    ) {
+      const base = `run/${experiment.id}`;
+      let fresh = invalid;
       let failures = 0;
-      for (let attempt = 1; ; attempt++) {
-        yield* step(
-          `${base}/${attempt}/start`,
-          { returns: Schema.Void, retry: { times: 2 } },
-          run(() => lib.launch(project, compute, experiment, attempt)),
-        );
-        let state: typeof RunState.Type = { status: "running", detail: "" };
-        for (let look = 1; state.status === "running"; look++) {
-          yield* sleep(`${base}/${attempt}/wait/${look}`, POLLS[Math.min(look, POLLS.length) - 1]!);
-          state = yield* step(
-            `${base}/${attempt}/look/${look}`,
-            { returns: RunState, retry: { times: 5, schedule: Schedule.exponential("2 seconds") } },
-            run(() => lib.poll(project, compute, experiment.id)),
-          );
+      let colab: any;
+      for (let tries = 1; ; tries++) {
+        const attempt = (attempts.get(experiment.id) ?? 0) + 1;
+        attempts.set(experiment.id, attempt);
+        delete metrics[experiment.id];
+        let state: typeof RunState.Type;
+        let repairable = true;
+        if (compute.kind === "colab") {
+          const ran = yield* inColab(experiment, base, attempt, fresh, colab);
+          colab = ran.thread;
+          state = ran.state;
+          repairable = ran.available;
+        } else state = yield* onMachine(experiment, base, attempt, fresh);
+        if (state.status === "succeeded") {
+          if (state.metrics) metrics[experiment.id] = state.metrics;
+          return state;
         }
-        if (state.status === "succeeded") return state;
+        fresh = false;
         // A run lost to a restart continues from its checkpoint; that is no fault of its code.
-        if (state.status === "lost" && attempt < 10) continue;
+        if (state.status === "lost" && tries < 10) continue;
         failures++;
-        if (failures > FIXES || attempt >= 10) return state;
-        yield* agent(`${base}/${attempt}/repair`, {
+        if (!repairable || failures > FIXES || tries >= 10) return state;
+        const repaired = yield* agent(`${base}/${attempt}/repair`, {
           thread: coder,
           timeout: options.timeout,
-          brief: `Experiment ${experiment.id} failed. Find the cause and fix the code so that the same command works. Do not change what the experiment measures. The coordinator starts it again.\n\nCommand: ${experiment.command}\nFull log: .research/runs/${experiment.id}/log.txt\n\n${state.detail}`,
-          returns: Work,
+          brief: `Experiment ${experiment.id} failed. Find the cause and fix the code so that the same command works. Do not change what the experiment measures, and do not write its results yourself. The coordinator starts it again, and another agent reviews your change. It continues from its checkpoints; set restart to true when your fix makes them wrong, and it starts from the beginning.\n\nCommand: ${experiment.command}\nFull log: .research/runs/${experiment.id}/log.txt\n\n${state.detail}`,
+          returns: Repair,
         });
+        fresh = repaired.value.restart;
+        yield* remember(`${base}/${attempt}/repair`, `Repair of ${experiment.id}`, repaired.value);
       }
     });
 
     const used = new Set<string>();
-    const executeAll = Effect.fn(function* (
+    /** Every experiment that ran, to run it again when its code turns out to have changed. */
+    const ran = new Map<string, typeof Experiment.Type>();
+    const batch = Effect.fn(function* (
       key: string,
       experiments: ReadonlyArray<typeof Experiment.Type>,
       coder: any,
+      again = false,
     ) {
       const lines: string[] = [];
       for (const experiment of experiments) {
-        if (used.has(experiment.id)) {
+        if (!again && used.has(experiment.id)) {
           lines.push(`- ${experiment.id}: not run again, because an experiment with this id already ran`);
           continue;
         }
         used.add(experiment.id);
+        ran.set(experiment.id, experiment);
         const state = yield* within(
           `research-${compute.kind}`,
           { limit: 1 },
-          execute(experiment, coder),
+          execute(experiment, coder, again),
         );
         lines.push(
           `- ${experiment.id}: ${state.status}${state.detail ? ` (${state.detail.split("\n")[0]})` : ""}`,
@@ -350,14 +456,99 @@ workflow(
       });
     });
 
+    /** The code version the last review saw, and which older runs were judged equal to which code. */
+    let reviewedCode = "";
+    const equal = new Set<string>();
+    const codeState = (key: string) =>
+      step(key, { returns: CodeState }, run(() => lib.codeState(project)));
+
+    /**
+     * Repairs and additional experiments change the code while others have already run. This has
+     * the change reviewed, and repeats the finished runs that the changed code makes wrong.
+     */
+    const settleCode = Effect.fn(function* (key: string, coder: any) {
+      for (let round = 1; ; round++) {
+        const base = `code/${key}/${round}`;
+        let code: typeof CodeState.Type = yield* codeState(base);
+        if (code.version !== reviewedCode) {
+          yield* reviewed(
+            base,
+            "the code changes since the experiments began",
+            coder,
+            `the experiment code. It changed after its last review: compare the project with .research/code/${reviewedCode}/, which holds the code of that review`,
+            [
+              "Each change fixes what it claims to, and does not change what an experiment measures.",
+              "No result is written by hand or taken from anywhere but the experiment itself.",
+              "The change does not leak validation or test data, and treats every condition the same.",
+              "The tests pass.",
+            ],
+          );
+          code = yield* codeState(`${base}/reviewed`);
+          reviewedCode = code.version;
+        }
+        const old = code.runs.filter(
+          ({ id, version }) => version !== code.version && !equal.has(`${id} ${version} ${code.version}`),
+        );
+        if (old.length === 0) return;
+        const compared = yield* agent(`${base}/compare`, {
+          ...options,
+          title: "Research: which results still hold",
+          reviewOf: coder,
+          reviewTurn: reviews++,
+          brief: brief(
+            `The experiment code changed after these runs had finished. Each line names a run and the folder with the code it used:\n${list(
+              old.map(({ id, version }) => `${id}: .research/code/${version}/`),
+            )}`,
+            "Compare that code with the project as it is now. List in invalid the ids of the runs whose numbers the current code would change, or that can no longer be compared fairly with the others. The coordinator runs those again from the beginning, which costs time, so leave out runs that the change does not touch. Change no project file.",
+          ),
+          returns: Comparison,
+        });
+        const invalid = old.filter(({ id }) => compared.value.invalid.includes(id));
+        for (const { id, version } of old) equal.add(`${id} ${version} ${code.version}`);
+        const again = invalid.flatMap(({ id }) => ran.get(id) ?? []);
+        const last = round === 3 && again.length > 0;
+        yield* remember(`${base}/compare`, "Results after a code change", {
+          summary: compared.value.summary,
+          decisions: last
+            ? again.map(({ id }) => `${id} still comes from older code. Report this as a limitation or leave it out.`)
+            : again.map(({ id }) => `Run ${id} again, because the code changed after it.`),
+          next: again.length > 0 && !last ? "Run these experiments again." : "Analyze these results.",
+        });
+        if (again.length === 0 || last) return;
+        yield* batch(`${base}/again`, again, coder, true);
+      }
+    });
+    const executeAll = Effect.fn(function* (
+      key: string,
+      experiments: ReadonlyArray<typeof Experiment.Type>,
+      coder: any,
+    ) {
+      yield* batch(key, experiments, coder);
+      yield* settleCode(key, coder);
+    });
+
     // 1. Read and evaluate the plan.
     yield* tags(["research"]);
     yield* title(`Research: ${project.split(/[\\/]/).filter(Boolean).at(-1)}`);
     const inputs = yield* step(
       "intake",
       { returns: Schema.Struct({ project: Schema.String, documents: Problems, files: Schema.Number }) },
-      run(async () => ({ project, ...(await lib.intake(project)) })),
+      run(async () => ({ project, ...(await lib.intake(project, compute)) })),
     );
+    for (let round = 1; ; round++) {
+      const problems = yield* step(
+        `machine/${round}`,
+        { returns: Problems },
+        run(() => lib.probe(project, compute)),
+      );
+      if (problems.length === 0) break;
+      yield* checkpoint(
+        `machine/${round}/unusable`,
+        "The remote machine cannot run experiments yet. Fix this, then try again.",
+        ["Try again"],
+        part("Problems", problems),
+      );
+    }
     const assess = yield* agent("assess", {
       ...options,
       title: "Research: plan evaluation",
@@ -412,6 +603,7 @@ workflow(
       brief: brief(
         "Turn the plan and .research/assessment.md into an experiment design. Write .research/plan.md: hypotheses, data splits, conditions, baselines, metrics, seeds, statistical tests, and the rule that decides each hypothesis. Fix these rules now, before any result exists. Keep what the person's plan specifies; list every deviation as a decision with its reason. Keep the number of seeds and conditions from the plan unless the plan cannot answer its question with them.",
         COMPUTE[compute.kind],
+        "When the study proposes a method with several parts, include one experiment without each part that matters, so that the paper can say what each contributes. When it does not, leave this out.",
         "Start with a small pilot that can show early whether the idea and the code work. The code does not exist yet, so choose the commands that the next agent will implement.",
         RULES,
       ),
@@ -442,7 +634,7 @@ workflow(
           plan.summary,
           round === 1 ? part("Not settled with the reviewer", unsettled) : "",
           experimentsPart("Experiments", plan.experiments),
-          "Full design: `.research/plan.md`. All decisions: Memory tab.",
+          "All decisions are in the shared memory, under Documents.",
         ),
       );
       if (answer.choice === "Approve") break;
@@ -480,6 +672,8 @@ workflow(
       yield* reviewed(`implement/${key}`, stage, coder, `${stage} code`, checks);
     }
 
+    reviewedCode = (yield* codeState("code/implemented")).version;
+
     // 4. Pilot, then main experiments, then as many more as the evidence calls for.
     const { thread: analyst } = yield* agent("analyst", {
       ...options,
@@ -495,12 +689,13 @@ workflow(
         timeout: options.timeout,
         brief: `${instruction}
 
-Read .research/STATE.md for the state of each experiment, then the metrics.json files. Compute every aggregate, interval, and test with a script in analysis/ that writes .research/analysis/results.json; do not calculate in your head. Report failed experiments and results against the hypotheses as plainly as the others.
+Read .research/STATE.md for the state of each experiment, then the metrics.json files. Compute every aggregate, interval, and test with a script in analysis/ that writes .research/analysis/results.json; do not calculate in your head. Report failed experiments and results against the hypotheses as plainly as the others. Call whatever .research/plan.md did not fix in advance exploratory, in the analysis and in decisions.
 
 Decide:
 - proceed: go on with the planned main experiments
 - add_experiments: a specific open question needs more runs. List them with new ids and ready-to-run commands; implement any code they need
 - finish: the evidence answers the research question, whether for or against the hypotheses
+- drop: ids of planned main experiments that should not run after what you now know, with the reason in decisions. To change one, drop it and add its replacement under a new id. Usually empty
 - ask_person: only a person can decide. Put the question in question, in English, in plain words and with the options and what each costs. The person answers in their own words, and you then decide again with their answer
 
 experiments is empty unless you add some. question is empty unless you ask.
@@ -518,7 +713,7 @@ ${RULES}`,
           "The script reproduces .research/analysis/results.json from the metrics.json files.",
           "The conclusion follows the decision rules in .research/plan.md and does not overstate the evidence.",
           "Suspicious results, such as near-perfect scores or identical seeds, were investigated.",
-          "Additional experiments are needed, fair, and not a search for a favourable result.",
+          "Additional experiments are needed, fair, and not a search for a favourable result. What the plan did not fix in advance is called exploratory.",
         ],
         Analysis,
         result.value,
@@ -530,6 +725,13 @@ ${RULES}`,
       plan.experiments.filter((experiment) => experiment.phase === "pilot"),
       coder,
     );
+    const plannedMain = ({ drop }: typeof Analysis.Type) => {
+      const main = plan.experiments.filter((experiment) => experiment.phase === "main");
+      return {
+        kept: main.filter(({ id }) => !drop.includes(id)),
+        dropped: main.filter(({ id }) => drop.includes(id)),
+      };
+    };
     /** A person's answer to the analyst's question, for its next look at the results. */
     const answered = (question: string, reason: string) =>
       `\n\nYou asked the person: ${question}\nTheir answer: ${reason}\nFollow it. If it asks for more experiments, decide add_experiments and list them.`;
@@ -561,11 +763,11 @@ ${RULES}`,
           experimentsPart("Additional experiments", latest.experiments),
           latest.decision === "finish"
             ? ""
-            : experimentsPart(
-                "Main experiments",
-                plan.experiments.filter((experiment) => experiment.phase === "main"),
+            : page(
+                experimentsPart("Main experiments", plannedMain(latest).kept),
+                experimentsPart("Planned, but not run", plannedMain(latest).dropped),
               ),
-          "All decisions: Memory tab.",
+          "All decisions are in the shared memory, under Documents.",
         ),
       );
       if (answer.choice === "Answer") {
@@ -576,11 +778,18 @@ ${RULES}`,
       break;
     }
     if (latest.decision !== "finish") {
+      const planned = plannedMain(latest);
+      if (planned.dropped.length > 0)
+        yield* remember("main/dropped", "Main experiments not run", {
+          summary: list(planned.dropped.map(({ id, purpose }) => `${id}: ${purpose}`)),
+          decisions: planned.dropped.map(({ id }) => `${id} is not run, as the pilot analysis decided.`),
+          next: "Run the other main experiments.",
+        });
       yield* executeAll(
         "main",
         [
           ...latest.experiments,
-          ...plan.experiments.filter((experiment) => experiment.phase === "main"),
+          ...planned.kept,
         ],
         coder,
       );
@@ -630,11 +839,11 @@ ${RULES}`,
 
     // 5. Final analysis. Every number the paper may use is checked against a result file.
     const CLAIMS =
-      'Write .research/analysis/claims.json: a JSON array with one entry for each number the paper will report: {"macro": letters only, "text": what it means, "value": the number as printed, "digits": decimals printed, "scale": 100 to print a fraction as a percentage, otherwise 1, "source": result file relative to the project folder, "path": dot-separated path to the number in that file}. The coordinator checks each value against its source and turns it into the LaTeX macro \\res<macro>.';
+      'Write .research/analysis/claims.json: a JSON array with one entry for each number the paper will report: {"macro": letters only, "text": what it means, "value": the number as printed, "digits": decimals printed, "scale": 100 to print a fraction as a percentage, otherwise 1, "source": ".research/analysis/results.json" or ".research/runs/<id>/metrics.json", "path": dot-separated path to the number in that file}. The coordinator checks each value against its source and turns it into the LaTeX macro \\res<macro>.';
     const final = yield* agent("final-analysis", {
       thread: analyst,
       timeout: options.timeout,
-      brief: `Experiments are over. Write the final analysis to .research/analysis/final.md: the answer to each hypothesis with effect sizes and uncertainty, an error analysis, limitations, and threats to validity. Create the figures with a script and save them as PDF in paper/figures/.\n\n${CLAIMS}`,
+      brief: `Experiments are over. Write the final analysis to .research/analysis/final.md: the answer to each hypothesis with effect sizes and uncertainty, an error analysis, limitations, and threats to validity. Keep planned tests and exploratory findings apart. Create the figures with a script and save them as PDF in paper/figures/, sized for a paper column and readable in print. Then turn each into an image, look at it, and correct what is cut off, overlapping, or too small. Save the training curves and predictions of the runs as figures where they help to explain a result.\n\n${CLAIMS}`,
       returns: Work,
     });
     yield* remember("final-analysis", "Final analysis", final.value);
@@ -671,11 +880,13 @@ ${RULES}`,
       enforce(
         key,
         thread,
-        () => lib.checkClaims(project),
+        () => lib.checkClaims(project, metrics),
         "The coordinator could not confirm these entries of .research/analysis/claims.json against their result files. Correct the entries. Never change a result file to match a claim.",
       );
     yield* claims("claims", analyst);
-    yield* reviewed(
+    const previewed = (key: string) => (round: number) =>
+      step(`${key}/preview/${round}`, { returns: Schema.String }, run(() => lib.preview(project)));
+    const analysis: typeof Work.Type = yield* reviewed(
       "final-analysis",
       "the final analysis",
       analyst,
@@ -683,22 +894,64 @@ ${RULES}`,
       [
         "Every conclusion is supported by results.json and follows the decision rules.",
         "Failed runs, negative results, and limitations are reported.",
-        "The figures show the data honestly and match the numbers.",
+        "The figures show the data honestly and match the numbers. Look at each one: .research/preview/ holds them as images. Nothing is cut off, overlapping, or too small to read.",
       ],
+      Work,
+      final.value,
+      { polish: true, before: previewed("final-analysis") },
     );
     yield* claims("claims-reviewed", analyst);
 
-    // 6. Write the paper, from related work to a compiled PDF.
+    // 6. Read the literature, then write the paper from related work to a compiled PDF.
+    const literature = yield* agent("literature", {
+      ...options,
+      title: "Research: literature review",
+      brief: brief(
+        `Review the literature for the paper of this study. Start from .research/assessment.md, .research/plan.md, .research/analysis/final.md, and any papers in this folder. Search with the Undermind MCP tools if you have them, otherwise with web search. Follow the references of the closest papers, and look for work that already did this or found the opposite.`,
+        `Write .research/literature.md:
+- the themes of the field, and for each paper you opened: its exact title, authors, year, DOI or arXiv id, what it found, its limits, and how it relates to this study
+- the closest earlier work, and what this study adds to it
+- the published source of every dataset, model, baseline, metric, and statistical test the study uses
+
+Write paper/refs.bib with one entry for each of these papers: exact title, authors, year, and its DOI or arXiv id (eprint). List only papers that you opened. Do not write the paper itself.`,
+      ),
+      returns: Work,
+    });
+    yield* remember("literature", "Literature review", literature.value);
+    yield* reviewed(
+      "literature",
+      "the literature review",
+      literature.thread,
+      ".research/literature.md and paper/refs.bib",
+      [
+        "The closest earlier work is there. Search for it yourself, and name what is missing.",
+        "What it says about the papers that matter most is what those papers say; open them.",
+        "Every dataset, model, baseline, metric, and test the study uses has its source.",
+        "What this study adds is stated fairly against that work.",
+      ],
+      Work,
+      literature.value,
+      {
+        polish: true,
+        blocking:
+          "when important related work is missing, a paper is described wrongly or does not exist, or the contribution is overstated",
+      },
+    );
+
     const writer = yield* agent("paper", {
       ...options,
       title: "Research: paper writing",
       brief: brief(
         `Write the complete paper in ${language} as LaTeX: paper/main.tex and paper/refs.bib. Use the template in this folder if there is one, otherwise the article class. It must compile with tectonic.`,
-        `Work in this order: outline with the evidence for each section, related work, method, experiments, results, discussion, limitations, conclusion, introduction, abstract. Base it on .research/plan.md, .research/analysis/final.md, .research/assessment.md, and the code.`,
-        `- Put \\input{numbers} in the preamble and print every result with its \\res macro from paper/numbers.tex. Do not type a result as digits. If a number is missing there, leave it out and say so in your summary.
-- Search the literature with the Undermind MCP tools if you have them, otherwise with web search. Cite only papers that you opened, and only for what they say. Give each entry in refs.bib its exact title and its DOI or arXiv id (eprint).
+        `First write .research/outline.md, then work in this order: outline with the evidence for each section, related work, method, experiments, results, discussion, limitations, conclusion, introduction, abstract. Base it on .research/plan.md, .research/analysis/final.md, .research/literature.md, .research/assessment.md, and the code.`,
+        `- Put \\input{numbers} in the preamble and print every result with its \\res macro from paper/numbers.tex. Do not type a result as digits. If a number is missing there, add its entry to .research/analysis/claims.json, in the form the others have, and use its macro: the coordinator checks the value against its source.
+- paper/refs.bib already holds the papers of the literature review. If you need another, search with the Undermind MCP tools if you have them, otherwise with web search. Cite only papers that you or that review opened, and only for what they say. Give each entry in refs.bib its exact title and its DOI or arXiv id (eprint).
 - Describe what was done, including deviations from the plan and failed runs. Claim no more than the evidence supports.
 - Follow the page limit, number of references, and format that the original plan or template sets.
+- Include the figures of paper/figures/ that carry the argument, at the width of a column or the page, each with a caption that says what it shows. Draw a diagram of the method in LaTeX when it helps.
+- Call findings that .research/plan.md did not fix in advance exploratory.
+- Take the authors from the plan. If it names none, leave a visible placeholder. State in one sentence, where the format allows it, that AI agents carried out the study and wrote the draft.
+- Compile the paper, turn its pages into images, and look at them before you submit.
 - Write plain, specific prose.`,
       ),
       returns: Work,
@@ -706,6 +959,7 @@ ${RULES}`,
     yield* remember("paper", "Paper draft", writer.value);
 
     const built = Effect.fn(function* (key: string) {
+      yield* claims(`${key}/claims`, writer.thread);
       yield* enforce(
         `${key}/citations`,
         writer.thread,
@@ -722,23 +976,39 @@ ${RULES}`,
         "paper/main.tex does not compile cleanly with tectonic. Fix it.",
       );
     });
+    const reviewPaper = (key: string) =>
+      reviewed(
+        key,
+        "the paper",
+        writer.thread,
+        "the paper in paper/main.tex, as a critical conference reviewer",
+        [
+          "Every claim is supported by .research/analysis/final.md or a citation; open the cited papers that matter most.",
+          "Results use the \\res macros, and tables and text agree.",
+          "Method and setup match the code and are complete enough to reproduce.",
+          "The contribution, the limitations, and the negative results are stated honestly.",
+          "Related work covers .research/literature.md and says how this study differs.",
+          "It follows the page limit, number of references, and format that the original plan sets.",
+          "Look at every page as an image: .research/preview/main-*.png. Figures and tables are readable, near their text, and inside the margins; .research/preview/layout.txt lists lines that are not. A placeholder for the authors is meant to be there when the plan names none.",
+          "The text is clear, complete, and free of repetition.",
+        ],
+        Work,
+        undefined,
+        {
+          polish: true,
+          before: previewed(key),
+          blocking: `${BLOCKING}. In a paper, a broken page limit or format, a broken layout, a missing section, and unclear or repetitive text block too`,
+        },
+      );
     yield* built("paper/draft");
-    yield* reviewed(
-      "paper",
-      "the paper",
-      writer.thread,
-      "the paper in paper/main.tex, as a critical conference reviewer",
-      [
-        "Every claim is supported by .research/analysis/final.md or a citation; open the cited papers that matter most.",
-        "Results use the \\res macros, and tables and text agree.",
-        "Method and setup match the code and are complete enough to reproduce.",
-        "The contribution, the limitations, and the negative results are stated honestly.",
-        "It follows the page limit, number of references, and format that the original plan sets.",
-        "The rendered paper/main.pdf has no layout errors: read its text, not only the LaTeX source.",
-        "The text is clear, complete, and free of repetition.",
-      ],
-    );
+    yield* reviewPaper("paper");
     yield* built("paper/reviewed");
+    const unchecked = (key: string) =>
+      step(
+        key,
+        { returns: Problems },
+        run(async () => (await lib.checkCitations(project)).unchecked),
+      );
 
     for (let round = 1; checkpoints; round++) {
       const answer = yield* checkpoint(
@@ -746,8 +1016,9 @@ ${RULES}`,
         "Approve the paper draft?",
         ["Approve", "Revise"],
         page(
-          final.value.summary,
-          round === 1 ? part("Not settled with the reviewer", unsettled) : "",
+          analysis.summary,
+          part("Not settled with the reviewer", unsettled),
+          part("Citations that could not be checked automatically", yield* unchecked(`unchecked-citations/${round}`)),
           "Paper: Paper tab, or `paper/main.pdf`",
         ),
       );
@@ -755,22 +1026,19 @@ ${RULES}`,
       const revision = yield* agent(`paper/revise/${round}`, {
         thread: writer.thread,
         timeout: options.timeout,
-        brief: `The person asks for changes to the paper. Results may come only from paper/numbers.tex.\n\n${answer.reason || "They gave no details; improve the weakest section."}`,
+        brief: `The person asks for changes to the paper. Results may come only from paper/numbers.tex; add a number that is missing there to .research/analysis/claims.json.\n\n${answer.reason || "They gave no details; improve the weakest section."}`,
         returns: Work,
       });
       yield* remember(`paper/revise/${round}`, `Paper, revision ${round}`, revision.value);
       yield* built(`paper/revised/${round}`);
+      yield* reviewPaper(`paper/revised/${round}`);
+      yield* built(`paper/revised/${round}/reviewed`);
     }
 
-    const unchecked = yield* step(
-      "unchecked-citations",
-      { returns: Problems },
-      run(async () => (await lib.checkCitations(project)).unchecked),
-    );
     return {
       pdf: `${project}/paper/main.pdf`,
-      summary: final.value.summary,
-      uncheckedCitations: unchecked,
+      summary: analysis.summary,
+      uncheckedCitations: yield* unchecked("unchecked-citations"),
     };
   }),
 );

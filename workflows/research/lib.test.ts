@@ -86,14 +86,16 @@ test("local: a run whose process vanished is lost", async () => {
 test("claims must match their result files", () => {
   const dir = project();
   mkdirSync(join(dir, ".research/analysis"));
-  writeFileSync(join(dir, "r.json"), '{"f1":{"mean":0.8123}}');
-  const claim = { macro: "FOne", value: 81.23, digits: 2, scale: 100, source: "r.json", path: "f1.mean" };
+  writeFileSync(join(dir, ".research/analysis/results.json"), '{"f1":{"mean":0.8123}}');
+  const claim = { macro: "FOne", value: 81.23, digits: 2, scale: 100, source: ".research/analysis/results.json", path: "f1.mean" };
   const write = (claims: unknown) =>
     writeFileSync(join(dir, ".research/analysis/claims.json"), JSON.stringify(claims));
   write([{ ...claim, value: 85 }]);
   assert.match(lib.checkClaims(dir)[0]!, /claims 85/);
   write([{ ...claim, path: "f1.max" }]);
   assert.match(lib.checkClaims(dir)[0]!, /no number/);
+  write([{ ...claim, source: "notes.json" }]);
+  assert.match(lib.checkClaims(dir)[0]!, /source must be/);
   write([claim]);
   assert.deepEqual(lib.checkClaims(dir), []);
   assert.match(
@@ -110,6 +112,14 @@ test("shared memory replaces an entry written twice", () => {
   const state = readFileSync(join(dir, ".research/STATE.md"), "utf8");
   assert.ok(state.includes("Second") && !state.includes("First"));
   assert.equal(state.match(/Use F1/g)!.length, 1);
+});
+
+test("shared memory holds the latest version of each work and its last review", () => {
+  const dir = project();
+  for (const key of ["design", "design/review/1", "design/fix/1", "design/review/2", "design/revise/1", "implement/data"])
+    lib.remember(dir, { key, stage: key, summary: `Summary of ${key}.`, decisions: [], next: "" });
+  const state = readFileSync(join(dir, ".research/STATE.md"), "utf8");
+  assert.deepEqual(state.match(/(?<=Summary of ).+(?=\.)/g), ["design/review/2", "design/revise/1", "implement/data"]);
 });
 
 test("what the person asks reaches the plan and the shared memory", async () => {
@@ -183,4 +193,66 @@ test("a new research in the same folder does not see the results of the last", a
   assert.ok(!existsSync(join(dir, "paper")));
   assert.equal(lib.instructions(dir), "- Keep me");
   assert.deepEqual(documents.map((file) => file.replaceAll("\\", "/")), [".research/instructions.md", "plan.md"]);
+});
+
+test("metrics that were edited after their run are reported", () => {
+  const dir = project();
+  mkdirSync(join(dir, ".research/runs/a"));
+  const file = join(dir, ".research/runs/a/metrics.json");
+  writeFileSync(file, '{"acc":0.5}');
+  const { metrics } = lib.outcome(dir, "a", 0);
+  assert.doesNotMatch(lib.checkClaims(dir, { a: metrics! }).join(), /not what the run wrote/);
+  writeFileSync(file, '{"acc":0.9}');
+  assert.match(lib.checkClaims(dir, { a: metrics! })[0]!, /runs\/a\/metrics\.json is not what the run wrote/);
+});
+
+test("each run remembers the code it used", () => {
+  const dir = project();
+  const run = (id: string, attempt: number, fresh = false) => {
+    lib.prepare(dir, id, attempt, fresh);
+    writeFileSync(join(dir, ".research/runs", id, "metrics.json"), "{}");
+  };
+  mkdirSync(join(dir, "analysis"));
+  writeFileSync(join(dir, "train.py"), "one");
+  run("a", 1);
+  writeFileSync(join(dir, "analysis/plot.py"), "reads results only");
+  writeFileSync(join(dir, "data.csv"), "1,2");
+  const first = lib.codeState(dir);
+  assert.deepEqual(first.runs, [{ id: "a", version: first.version }]);
+  writeFileSync(join(dir, "train.py"), "two");
+  run("b", 1);
+  const second = lib.codeState(dir);
+  assert.notEqual(second.version, first.version);
+  assert.deepEqual(second.runs, [{ id: "a", version: first.version }, { id: "b", version: second.version }]);
+  assert.equal(readFileSync(join(dir, ".research/code", first.version, "train.py"), "utf8"), "one");
+  const checkpoint = join(dir, ".research/runs/a/checkpoints/last");
+  mkdirSync(join(checkpoint, ".."));
+  writeFileSync(checkpoint, "");
+  lib.prepare(dir, "a", 2);
+  assert.ok(existsSync(checkpoint), "an ordinary retry continues");
+  lib.prepare(dir, "a", 3, true);
+  assert.ok(!existsSync(checkpoint), "a fresh one starts over");
+  assert.ok(!existsSync(join(dir, ".research/runs/a/metrics.json")));
+});
+
+test("ssh: two studies on one machine do not see each other's results", async () => {
+  const [, make] = computes[1]!;
+  const compute = make("") as Extract<lib.Compute, { kind: "ssh" }>;
+  const outcomes: string[] = [];
+  for (const mode of ["ok", "fail"]) {
+    const dir = project();
+    writeFileSync(join(dir, "plan.md"), "# Plan");
+    writeFileSync(join(dir, "job.cjs"), script);
+    await lib.intake(dir, compute);
+    assert.deepEqual(await lib.probe(dir, compute), []);
+    assert.ok(JSON.parse(readFileSync(join(dir, ".research/environment.json"), "utf8")).experimentMachine.system);
+    await lib.launch(dir, compute, { id: "main", command: `node job.cjs ${mode}`, maxHours: 0.01 }, 1);
+    outcomes.push((await finish(dir, compute, "main")).status);
+  }
+  assert.deepEqual(outcomes, ["succeeded", "failed"]);
+});
+
+test("ssh: a machine that cannot be reached is reported", async () => {
+  const compute = { kind: "ssh", command: ["false"], dir: "/workspace" } as const;
+  assert.match((await lib.probe(project(), compute))[0]!, /Could not connect/);
 });

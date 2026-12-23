@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   agentToFollow,
+  agentWork,
   arrangeRuns,
   browsePath,
   folderAbove,
@@ -9,9 +10,13 @@ import {
   isUnread,
   modelLabel,
   paperTitle,
+  metricNumbers,
+  researchActivity,
   researchAgents,
+  researchDocuments,
   researchExperiments,
   researchFolder,
+  researchNews,
   researchStages,
   stageAtWork,
   studyTitle,
@@ -224,4 +229,147 @@ describe("modelLabel", () => {
       "Claude Opus 5.6",
     );
   });
+});
+
+describe("researchActivity", () => {
+  const at = (minutes: number) => new Date(Date.UTC(2026, 0, 1, 8, minutes)).toISOString();
+  const entry = (
+    name: string,
+    from: number,
+    until: number | null,
+    extra: Record<string, unknown> = {},
+  ) =>
+    ({
+      name,
+      kind: "step",
+      status: until === null ? "running" : "completed",
+      attempts: 1,
+      detail: null,
+      threadId: null,
+      environmentId: null,
+      result: null,
+      said: null,
+      startedAt: at(from),
+      endedAt: until === null ? null : at(until),
+      ...extra,
+    }) as never;
+  const turn = (instanceId: string, from: number, until: number | null, extra = {}) => ({
+    threadId: "t",
+    instanceId,
+    model: "m",
+    startedAt: at(from),
+    endedAt: until === null ? null : at(until),
+    limited: false,
+    tookOver: false,
+    resumesAt: null,
+    ...extra,
+  });
+  const told = (rows: ReturnType<typeof researchActivity>) =>
+    rows.map(({ at: when, by, work }) => [
+      when.slice(11, 16),
+      typeof by === "string" ? by : by.instanceId,
+      work.type,
+    ]);
+
+  it("shows the limit and who took over within one step", () => {
+    const rows = researchActivity(
+      [
+        entry("intake", 0, 1),
+        entry("assess", 1, 30, { kind: "agent", threadId: "t" }),
+        entry("memory/assess", 30, 30),
+        entry("approve-design/1", 31, 40, { kind: "ask", result: { choice: "Approve" } }),
+        entry("design/revise/1", 41, null, { kind: "agent", threadId: "t" }),
+      ],
+      [
+        turn("claude", 1, 20, { limited: true }),
+        turn("codex", 21, 30, { tookOver: true }),
+        turn("codex", 41, null),
+      ],
+    );
+    expect(told(rows)).toEqual([
+      ["08:00", "coordinator", "read"],
+      ["08:01", "claude", "agent"],
+      ["08:20", "claude", "limit"],
+      ["08:21", "codex", "tookOver"],
+      ["08:31", "coordinator", "ask"],
+      ["08:40", "person", "answer"],
+      ["08:41", "codex", "agent"],
+    ]);
+    expect(rows.at(-1)?.endedAt).toBeNull();
+    expect(new Set(rows.map(({ key }) => key)).size).toBe(rows.length);
+  });
+
+  it("keeps an attempt of an experiment in one row, and names no agent it does not know", () => {
+    const rows = researchActivity(
+      [
+        entry("run/a/1/start", 0, 0),
+        entry("run/a/1/look/1", 1, 1, { result: { status: "running" } }),
+        entry("run/a/1/look/2", 9, 10, { result: { status: "failed" } }),
+        entry("run/a/1/repair", 11, 12, { kind: "agent", threadId: "gone" }),
+        entry("run/a/2/start", 13, 13),
+        entry("run/b/1/start", 14, 14),
+        entry("run/b/1/colab", 14, 20, { kind: "agent", threadId: "gone" }),
+        entry("citations/check/1", 21, 22, { result: ["x"] }),
+      ],
+      [],
+    );
+    expect(told(rows)).toEqual([
+      ["08:00", "python", "experiment"],
+      ["08:11", null, "agent"],
+      ["08:13", "python", "experiment"],
+      ["08:14", null, "agent"],
+      ["08:21", "coordinator", "check"],
+    ]);
+    expect(rows[0]).toMatchObject({ endedAt: at(10), work: { state: "failed" } });
+    expect(rows[2]?.endedAt).toBeNull();
+  });
+});
+
+it("tells what an agent step does", () => {
+  expect(
+    ["implement/data/review/2", "code/main/1/compare", "run/a/2/repair", "paper/revise/1", "design"]
+      .map(agentWork)
+      .map(({ type, of }) => `${type} ${of}`),
+  ).toEqual([
+    "review implement/data",
+    "compare code/main/1/compare",
+    "repair a",
+    "again paper",
+    "work design",
+  ]);
+});
+
+it("shows the results in a metrics file, not its setup or its rows", () => {
+  const metrics = {
+    config: { epochs: 3 },
+    n_seeds: 5,
+    test: { f1: 0.5, note: "x", none: null },
+    fits: [{ f1: 1 }],
+  };
+  expect(metricNumbers(metrics)).toEqual([["test.f1", 0.5]]);
+  expect(metricNumbers({ ...metrics, summary: { macro_f1: 0.4 } })).toEqual([["macro_f1", 0.4]]);
+  expect(metricNumbers(null)).toEqual([]);
+});
+
+it("offers a document once its step has ended", () => {
+  expect(
+    researchDocuments([
+      { name: "intake", endedAt: "x" },
+      { name: "assess", endedAt: "x" },
+      { name: "design", endedAt: null },
+    ]),
+  ).toEqual(["memory", "assessment"]);
+});
+
+it("tells of questions and of runs that stopped by themselves", () => {
+  const run = { runId: "a", pauses: 1, resumesAt: null, endedAt: null };
+  const kinds = (status: string, extra = {}, questions: Array<never> = []) =>
+    researchNews([{ run: { ...run, status, ...extra } as never, questions }]).map(
+      ({ kind }) => kind,
+    );
+  expect(kinds("waiting", {}, [{ name: "q", askedAt: "1" } as never])).toEqual(["decision"]);
+  expect(kinds("paused")).toEqual(["paused"]);
+  expect(kinds("paused", { resumesAt: "soon" })).toEqual([]);
+  expect(kinds("completed")).toEqual(["finished"]);
+  expect(kinds("cancelled")).toEqual([]);
 });

@@ -3,6 +3,7 @@ import { useNavigate, useRouter, type AnyRouter } from "@tanstack/react-router";
 import { GUEST_PAGE_PATH } from "../../guestPage";
 import { withoutAssistantCitationHash } from "../../lib/assistantCitationNavigation";
 import { resolveThreadRouteTarget, type ThreadRouteTarget } from "../../threadRoutes";
+import { inResearchMode } from "./researchMode";
 
 /** Settings and Usage open as modals over the last main-app view. */
 export function isAppModalPage(pathname: string) {
@@ -178,7 +179,7 @@ export function useCloseAppModal() {
   const router = useRouter();
   return () => {
     const returnLocation = appModalReturnLocations.at(-1);
-    const href = returnLocation?.href ?? "/";
+    const href = returnLocation?.href ?? (inResearchMode() ? "/research" : "/");
     const returnIndex = returnLocation?.isHistoryEntry ? returnLocation.historyIndex : Number.NaN;
     const steps = router.state.location.state.__TSR_index - returnIndex;
     // Written as a negated comparison so a missing (NaN) history index also falls back to

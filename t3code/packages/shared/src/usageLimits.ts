@@ -197,6 +197,16 @@ export function autoRouteChain(
 /** The subscriptions a workflow's agents share, in the order they are used. */
 const WORKFLOW_DRIVERS = ["claudeAgent", "codex", "antigravity"];
 
+/** Sign-ins that bill an account per use. A workflow takes one only when its person chose it. */
+const PAID_PER_USE: ReadonlySet<string | undefined> = new Set([
+  "apiKey",
+  "bedrock",
+  "amazonBedrock",
+  "customEndpoint",
+  "gemini-api-key",
+  "agent-platform",
+]);
+
 /** The model a workflow uses of `provider`: its default, but Gemini where others share the account. */
 function workflowModel(provider: ServerProvider): string | undefined {
   const models = provider.models.filter((model) => !model.isCustom);
@@ -226,6 +236,7 @@ export function withWorkflowRoute<
         provider.installed &&
         // Antigravity is "unknown" until it is connected, and would fail the step it is given.
         provider.auth.status === "authenticated" &&
+        !PAID_PER_USE.has(provider.auth.type) &&
         isProviderAvailable(provider),
     ),
   ).flatMap((provider): ModelSelection[] => {

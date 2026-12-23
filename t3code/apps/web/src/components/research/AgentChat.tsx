@@ -1,12 +1,13 @@
 import type { WorkflowRunNode } from "@t3tools/client-runtime/workflows";
-import { EnvironmentId, ThreadId, type WorkflowStep } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, type WorkflowStep, type WorkflowTurn } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { WorkflowQuestionCard } from "../workflows/WorkflowRunFeed";
 import WorkflowThreadPane from "../workflows/WorkflowThreadPane";
+import { AgentIcon } from "./AgentIcon";
+import { ResearchQuestion } from "./ResearchDocuments";
 import {
   agentToFollow,
   researchAgents,
@@ -14,9 +15,10 @@ import {
   type ResearchAgent,
 } from "./research.logic";
 
-function useAgentLabel() {
+/** A piece of work in words. `role` is its step without the review round; `part` names one part. */
+export function useWorkName() {
   const gt = useGT();
-  return ({ role, review }: ResearchAgent): string => {
+  return (role: string, part: boolean): string => {
     const [first = role, second] = role.split("/");
     const names: Record<string, string> = {
       assess: gt`Plan evaluation`,
@@ -25,7 +27,13 @@ function useAgentLabel() {
       analyst: gt`Analysis`,
       analyze: gt`Analysis`,
       "final-analysis": gt`Final analysis`,
+      literature: gt`Literature`,
       paper: gt`Paper`,
+      claims: gt`Numbers in the paper`,
+      "claims-reviewed": gt`Numbers in the paper`,
+      citations: gt`Citations`,
+      compile: gt`Paper layout`,
+      code: role.endsWith("/compare") ? gt`Effect of code changes` : gt`Code changes`,
       run: gt`Experiment ${{ id: second ?? "" }}`,
     };
     const parts: Record<string, string> = {
@@ -34,10 +42,17 @@ function useAgentLabel() {
       pipeline: gt`Training and evaluation`,
     };
     // One agent writes all the parts; each has its own reviewer.
-    const name =
-      (review && first === "implement" ? parts[second ?? ""] : undefined) ?? names[first] ?? role;
-    return review ? gt`Review: ${{ work: name }}` : name;
+    return (
+      (part && first === "implement" ? parts[second ?? ""] : undefined) ?? names[first] ?? role
+    );
   };
+}
+
+function useAgentLabel() {
+  const gt = useGT();
+  const nameOf = useWorkName();
+  return ({ role, review }: ResearchAgent): string =>
+    review ? gt`Review: ${{ work: nameOf(role, true) }}` : nameOf(role, false);
 }
 
 /** The agents' own threads, each the usual chat with its composer. */
@@ -45,19 +60,25 @@ export function AgentChat({
   environmentId,
   node,
   steps,
+  turns,
+  folder,
   pinned,
   onPin,
   onReview,
   onExperiments,
+  onPaper,
 }: {
   readonly environmentId: EnvironmentId;
   readonly node: WorkflowRunNode;
   readonly steps: ReadonlyArray<WorkflowStep>;
+  readonly turns: ReadonlyArray<WorkflowTurn>;
+  readonly folder: string | null;
   /** The agent to stay on, or null to follow whoever works. */
   readonly pinned: string | null;
   readonly onPin: (threadId: string | null) => void;
   readonly onReview: () => void;
   readonly onExperiments: () => void;
+  readonly onPaper: () => void;
 }) {
   const gt = useGT();
   const nameOf = useAgentLabel();
@@ -97,6 +118,13 @@ export function AgentChat({
                 )}
                 onClick={() => pick(agent.threadId)}
               >
+                <AgentIcon
+                  environmentId={environmentId}
+                  instanceId={
+                    turns.findLast(({ threadId }) => threadId === agent.threadId)?.instanceId ??
+                    null
+                  }
+                />
                 <span className="min-w-0 flex-1 truncate">{label(agent)}</span>
                 {agent.working ? (
                   <span className="shrink-0 text-xs text-info-foreground">
@@ -133,13 +161,13 @@ export function AgentChat({
         {node.questions.length === 0 ? null : (
           <div className="max-h-2/3 shrink-0 overflow-y-auto border-b p-3">
             {node.questions.map((question) => (
-              <WorkflowQuestionCard
+              <ResearchQuestion
                 key={`${question.name}:${question.askedAt}`}
                 environmentId={environmentId}
+                folder={folder}
                 question={question}
-                // Only the text scrolls, so the choices stay in view.
-                bodyClassName="max-h-[30dvh] overflow-y-auto"
-                onOpenThread={({ threadId }) => onPin(threadId)}
+                onOpenThread={onPin}
+                onPaper={onPaper}
               />
             ))}
           </div>

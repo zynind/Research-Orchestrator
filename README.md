@@ -10,9 +10,9 @@ The agents use their official CLIs (Claude Code, Codex, Antigravity) with your s
 2. **Design**: hypotheses, metrics, and decision rules are fixed before any result exists. *You approve.*
 3. **Experiments**: a pilot, then the main experiments. *You approve after the pilot.* Agents can propose additional experiments.
 4. **Analysis**: a program, not an agent, checks every number against the result files.
-5. **Paper**: LaTeX and PDF. References are checked against Crossref and arXiv. *You approve.*
+5. **Paper**: an agent first searches and reads the literature, then another writes the paper in LaTeX and PDF. References are checked against Crossref and arXiv, and a reviewer looks at the finished pages and figures. *You approve.*
 
-A model from another provider reviews each stage of work when one is available, and the other providers take turns. The code is written and reviewed in three parts: data, methods, and pipeline.
+A model from another provider reviews each stage of work when one is available, and the other providers take turns. The code is written and reviewed in three parts: data, methods, and pipeline. When the code changes after an experiment has run, the change is reviewed too, and the experiments it affects run again.
 
 ## What is in this repo
 
@@ -67,12 +67,12 @@ cd ..
 
 The first build takes about a minute.
 
-If your Claude Code points to another service, `claude-anthropic.json` points it back to Anthropic. Use that file in Settings > Providers > Claude, in the launch argument `--settings`.
+If your Claude Code points to another service, `claude-anthropic.json` points it back to Anthropic. In Code mode, use that file in Settings > Providers > Claude, in the launch argument `--settings`.
 
 ## Run it
 
 1. `.\start.ps1` (Windows) or `./Start.command` (Mac) opens the research build of T3 Code. Its data is in `.t3-dev`, separate from your everyday T3 Code. After the code in `t3code` changes, run `.\start.ps1 -Build` on Windows, or repeat the build command above on a Mac. Changes in `workflows` are picked up right away.
-2. Sign in to two or more agents in Settings > Providers. Research uses all of them: when one runs out of quota, the next one continues the same thread. The order is Claude, Codex, Gemini, after your default model; to choose your own, use Settings > Threads > Auto route. With only one agent, it reviews its own work and research waits for its quota.
+2. Sign in to two or more agents in Settings. Research uses all of them: when one runs out of quota, the next one continues the same thread. The order is Claude, Codex, Gemini, after your default model; to choose your own, use Settings > Models. An account that bills per use, such as an API key, is used only if you add it there yourself. With only one agent, it reviews its own work and research waits for its quota.
 3. The web page opens by itself when the app is ready. To open it again, run `.\open.ps1` on Windows or `./Start.command` on a Mac. The first page is **Research**; the usual T3 Code is under **Code** at the bottom left. Enter the research folder, then click **Start research**. On Windows you can also use the terminal: `.\research.ps1 'D:\my-study'`. The folder needs at least a research plan (`.docx`, `.pdf`, `.md`, `.txt`, or `.tex`).
 
 You are asked to approve at three points: the design, after the pilot, and the paper draft. Add `-NoApprovals` to `research.ps1` to skip them.
@@ -80,9 +80,15 @@ You are asked to approve at three points: the design, after the pilot, and the p
 ## The Research page
 
 - **Chat**: each agent's conversation, like a T3 Code chat. The view follows the agent that is working. Write a message at any time; the agent records requests that concern later stages in `.research/instructions.md`.
-- **Progress**: step by step, including the approval cards.
-- **Experiments**, **Paper**, **Memory**: the list of experiments, the paper's PDF, and the shared memory.
+- **Progress**: a table of time, agent, and activity, including usage limits and who took over. The details of every step are below it.
+- **Experiments**: status, duration, and results. Open a row for all its numbers and the end of its log.
+- **Paper** and **Documents**: the paper's PDF, and the shared memory, plan evaluation, design, literature, and final analysis.
+- An approval card has buttons that open the documents it is about. The app tells you when a study needs a decision, pauses, or finishes. For sound and desktop notifications, use Settings > Preferences.
 - Right-click a research, or use the three-dot button beside its title: pin, snooze, settle, rename, automatic title, open folder, copy path, research again, cancel, and remove from the list. Removing it from the list does not delete the research folder.
+
+In Research mode, Settings shows only what research uses: agents, models, tools, and preferences. All other settings are in Code mode.
+
+Claude also follows your own Claude Code settings. If a study pauses because "the context refilled too quickly after compaction", raise **Auto-compact after** in Code mode, under Settings > Providers > Claude, then resume the study.
 
 Use one folder for one study. Memory, results, and the paper are stored per folder. Researching again in the same folder moves the old memory, results, and paper to `.research/archive`.
 
@@ -94,8 +100,11 @@ Cancelling a research also stops its running experiments.
 | --- | --- |
 | `.research/STATE.md` | Shared memory: what is done, decisions, next steps |
 | `.research/instructions.md` | Your requests to the agents |
+| `.research/assessment.md` | Evaluation of your plan |
 | `.research/plan.md` | Experiment design |
-| `.research/runs/<id>/` | Log and `metrics.json` of each experiment |
+| `.research/runs/<id>/` | Log, `metrics.json`, and predictions of each experiment |
+| `.research/code/<version>/` | The code each experiment used |
+| `.research/literature.md` | What the literature search found |
 | `.research/analysis/` | Analysis and the list of numbers checked against the result files |
 | `paper/main.pdf` | Paper |
 
@@ -104,7 +113,7 @@ Internet Download Manager takes over PDFs, which leaves the Paper tab empty. Exc
 ## Where experiments run
 
 - Local: the default.
-- RunPod: create a Pod, then choose **RunPod or SSH** in the form, or pass `-Compute '{"kind":"ssh","command":["ssh","-p","PORT","root@IP"],"dir":"/workspace/research"}'` in the terminal. Shut the Pod down yourself afterwards.
+- RunPod: create a Pod, then choose **RunPod or SSH** in the form, or pass `-Compute '{"kind":"ssh","command":["ssh","-p","PORT","root@IP"],"dir":"/workspace/research"}'` in the terminal. The app checks the connection and the machine before the research starts. Shut the Pod down yourself afterwards.
 - Colab: choose **Google Colab** in the form, then click **Add server** once; the Colab MCP server is installed for all agents. In the terminal: `-Compute '{"kind":"colab"}'`. When the experiments start, the agent opens a notebook in this computer's browser and you need to sign in to your Google account.
 
 ## Undermind
@@ -126,7 +135,7 @@ node --test workflows/research/lib.test.ts workflows/research/flow.test.ts
 
 `flow.test.ts` runs the whole workflow with scripted agents, without using any quota.
 
-Not yet tested against the real services: experiments on Colab and RunPod, Undermind search, and switching models when a quota really runs out. The Windows package made by `package.ts` has not been tried on Windows yet. The T3 Code mobile app has no research page yet.
+A small study has run from plan to paper with Claude Haiku 5.5 and GPT-6-Luna, with its experiments on a Mac. Not yet tested against the real services: experiments on Colab and RunPod, Undermind search, and switching models when a quota really runs out. The Windows package made by `package.ts` has not been tried on Windows yet. The T3 Code mobile app has no research page yet.
 
 ## License
 

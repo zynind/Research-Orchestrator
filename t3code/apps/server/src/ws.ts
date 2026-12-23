@@ -171,6 +171,7 @@ import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts"
 import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts";
 import * as DocumentText from "./provider/DocumentText.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
+import { workflowTurns } from "./workflows/workflowTurns.ts";
 import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
@@ -3941,7 +3942,15 @@ const layerWsRpc = (
             input.changes === true ? workflows.watch : Workflows.wholeLists(workflows.watch),
           [WS_METHODS.workflowsCounts]: (_input) => workflows.counts,
           [WS_METHODS.workflowsGet]: (input) =>
-            workflows.get(input.runId).pipe(Effect.mapError(toWorkflowRequestError)),
+            workflows.get(input.runId).pipe(
+              Effect.flatMap((detail) =>
+                Effect.map(workflowTurns(threadManagement, detail.steps), (turns) => ({
+                  ...detail,
+                  turns,
+                })),
+              ),
+              Effect.mapError(toWorkflowRequestError),
+            ),
           [WS_METHODS.workflowsAbout]: (input) =>
             workflows.about(input).pipe(Effect.mapError(toWorkflowRequestError)),
           [WS_METHODS.workflowsStart]: (input) =>

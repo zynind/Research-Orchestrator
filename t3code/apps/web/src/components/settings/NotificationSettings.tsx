@@ -13,7 +13,13 @@ import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 
-export function NotificationSettings() {
+export function NotificationSettings({
+  title,
+  description,
+}: {
+  readonly title?: string;
+  readonly description?: string;
+} = {}) {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
   const m = useMessages();
@@ -25,8 +31,10 @@ export function NotificationSettings() {
   return (
     <SettingsRow
       {...searchableSetting("thread-notifications")}
+      {...(title === undefined ? {} : { title })}
       description={
         permissionMessage ??
+        description ??
         gt`System alerts when a thread finishes, fails, or needs input or approval. Applies to this device while T3 Code is open.`
       }
       control={

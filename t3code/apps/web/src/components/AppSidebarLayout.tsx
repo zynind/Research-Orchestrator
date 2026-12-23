@@ -44,8 +44,10 @@ import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
 import ThreadSidebar from "./Sidebar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
+import { ResearchNotifier } from "./research/ResearchNotifier";
 import { ResearchSidebar } from "./research/ResearchSidebar";
 import { isAppModalPage, isResearchPage } from "./sidebar/mainAppLocation";
+import { inResearchMode, setResearchMode } from "./sidebar/researchMode";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
 import {
@@ -444,9 +446,11 @@ export function AppSidebarLayout({
     panelAnimationsActive,
   );
   // Settings and Usage open over the page behind them, which keeps its sidebar.
-  const [research, setResearch] = useState(false);
+  const [research, setResearch] = useState(inResearchMode);
   const onResearch = isAppModalPage(renderedPathname) ? research : isResearchPage(renderedPathname);
   if (onResearch !== research) setResearch(onResearch);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Settings and the palette read the mode outside this layout
+  useEffect(() => setResearchMode(onResearch), [onResearch]);
   const routePanelAnimationsActive = panelAnimationsActive && !panelAnimationsSuppressed;
   const isMacosDesktop = macosDesktopBridge() !== null;
   const [sidebarWidth, setSidebarWidth] = useState(readInitialThreadSidebarWidth);
@@ -521,6 +525,7 @@ export function AppSidebarLayout({
         ) : null}
         {children}
         <BackgroundThreadAnnouncer />
+        <ResearchNotifier />
         <RecentThreadSwitcher />
         <SidebarControl showSidebar={showSidebar} />
         {isElectron ? <HistorySwipeNavigation /> : null}

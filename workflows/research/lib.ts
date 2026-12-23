@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -27,6 +29,8 @@ export type Experiment = {
 export type RunState = {
   readonly status: "running" | "succeeded" | "failed" | "lost";
   readonly detail: string;
+  /** The SHA-256 of the metrics a successful run wrote, so that a later edit shows. */
+  readonly metrics?: string;
 };
 
 /** A run without a heartbeat for this long died with its machine or its session. */
@@ -109,6 +113,19 @@ export function instructions(project: string): string {
   return existsSync(file) ? readFileSync(file, "utf8").trim() : "";
 }
 
+/**
+ * The entries that still stand: a fix or revision submits the whole work again, and a review tells
+ * of the work as it was, so only the last of each is worth reading. log.json keeps them all.
+ */
+function current<A extends Entry>(entries: ReadonlyArray<A>): ReadonlyArray<A> {
+  const subject = ({ key }: Entry) => {
+    const [, work = key, review] = /^(.+?)(?:\/(review)|\/fix|\/revise)\/\d+$/.exec(key) ?? [];
+    return `${work}${review ? "/review" : ""}`;
+  };
+  const last = new Map(entries.map((entry) => [subject(entry), entry]));
+  return entries.filter((entry) => last.get(subject(entry)) === entry);
+}
+
 /** Adds one entry to the shared memory. The same key replaces its entry, so a retry is safe. */
 export function remember(project: string, entry: Entry): void {
   const file = memory(project, "log.json");
@@ -118,6 +135,7 @@ export function remember(project: string, entry: Entry): void {
     { ...entry, at: new Date().toISOString() },
   ];
   writeFileSync(file, JSON.stringify(next, null, 2));
+  const standing = current(next);
   const asked = instructions(project);
   writeFileSync(
     memory(project, "STATE.md"),
@@ -133,16 +151,17 @@ export function remember(project: string, entry: Entry): void {
       "",
       "## Decisions",
       "",
-      ...next.flatMap((item) => item.decisions.map((decision) => `- [${item.stage}] ${decision}`)),
+      ...standing.flatMap((item) => item.decisions.map((decision) => `- [${item.stage}] ${decision}`)),
       "",
       "## Done",
       "",
-      ...next.flatMap((item) => [`### ${item.stage} (${item.at})`, "", item.summary, ""]),
+      ...standing.flatMap((item) => [`### ${item.stage} (${item.at})`, "", item.summary, ""]),
     ].join("\n"),
   );
 }
 
 const SKIPPED = new Set([".git", ".research", ".venv", "node_modules", "__pycache__"]);
+const sha256 = (content: string | Buffer) => createHash("sha256").update(content).digest("hex");
 
 function filesIn(root: string, folder = root): ReadonlyArray<string> {
   return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
@@ -186,11 +205,18 @@ async function archive(project: string): Promise<void> {
 /** Lists the inputs, converts documents to Markdown and records what this machine can run. */
 export async function intake(
   project: string,
+  compute: Compute = { kind: "local" },
 ): Promise<{ readonly documents: ReadonlyArray<string>; readonly files: number }> {
   if (!existsSync(project)) throw new Error(`Folder not found: ${project}`);
   await stopAll(project, { kind: "local" });
+  if (compute.kind === "ssh" && existsSync(memory(project, "study.json"))) await stopAll(project, compute);
   await archive(project);
   mkdirSync(memory(project, "sources"), { recursive: true });
+  if (!existsSync(memory(project, "study.json"))) {
+    const name = project.split(/[\\/]/).filter(Boolean).at(-1)!.replace(/[^A-Za-z0-9_-]+/g, "-");
+    const id = `${name}-${new Date().toISOString().replace(/\D/g, "").slice(0, 14)}`;
+    writeFileSync(memory(project, "study.json"), JSON.stringify({ id }));
+  }
   mkdirSync(memory(project, "runs"), { recursive: true });
   const files = filesIn(project);
   const documents: string[] = [];
@@ -239,6 +265,101 @@ export async function intake(
 
 const posix = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
 
+/** Every study has its own folder on the remote machine, so it never meets another's results. */
+function remoteRoot(project: string, compute: Extract<Compute, { kind: "ssh" }>): string {
+  const id = readJson(memory(project, "study.json"))?.id;
+  return posix(id ? `${compute.dir.replace(/\/+$/, "")}/${id}` : compute.dir);
+}
+
+/**
+ * Checks that experiments can run on the remote machine and adds what it offers to
+ * environment.json, so that the design is sized for it. Returns what is wrong.
+ */
+export async function probe(project: string, compute: Compute): Promise<ReadonlyArray<string>> {
+  if (compute.kind !== "ssh") return [];
+  const root = remoteRoot(project, compute);
+  const [command, args] = remote(
+    compute,
+    [
+      `mkdir -p ${root} && touch ${root}/.probe && rm ${root}/.probe && echo "@@writable yes"`,
+      `echo "@@system $(uname -srm)"`,
+      `echo "@@threads $(nproc 2>/dev/null)"`,
+      `echo "@@memoryGb $(awk '/MemTotal/{printf "%d", $2/1e6}' /proc/meminfo 2>/dev/null)"`,
+      `echo "@@freeDiskGb $(df -Pk ${root} 2>/dev/null | awk 'NR==2{printf "%d", $4/1e6}')"`,
+      `echo "@@nvidiaGpu $(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader 2>/dev/null | paste -sd ';' -)"`,
+      `echo "@@python $(python3 --version 2>/dev/null)"`,
+      `echo "@@uv $(command -v uv)"`,
+      `echo "@@tar $(command -v tar)"`,
+    ].join("; "),
+  );
+  const { code, output } = await exec(command, args, { timeoutMs: 60_000 });
+  const found = Object.fromEntries(
+    [...output.matchAll(/^@@(\w+) ?(.*)$/gm)].map((match) => [match[1]!, match[2]!.trim() || null]),
+  );
+  if (!("system" in found))
+    return [`Could not connect with "${compute.command.join(" ")}" (exit code ${code}): ${output.trim().slice(-500) || "no answer"}`];
+  const file = memory(project, "environment.json");
+  writeFileSync(file, JSON.stringify({ ...readJson(file), experimentMachine: found }, null, 2));
+  return [
+    ...(found["writable"] ? [] : [`The folder ${compute.dir} cannot be written on the remote machine.`]),
+    ...(found["tar"] ? [] : ["The remote machine has no tar, which copying the project needs."]),
+  ];
+}
+
+const CODE = /\.(py|ipynb|sh|r|jl|[cm]?[jt]s|ya?ml|toml|cfg|ini|lock)$/i;
+
+/** Names the code as it is now by its content, and keeps one copy of each version. */
+function codeVersion(project: string): string {
+  const files = filesIn(project)
+    .map((file) => file.replaceAll("\\", "/"))
+    // What only reads results does not change them.
+    .filter((file) => CODE.test(file) && !/^(paper|analysis|tests?)\//.test(file) && !/(^|\/)\./.test(file))
+    .filter((file) => statSync(join(project, file)).size < 2_000_000)
+    .sort();
+  const version = sha256(
+    files.map((file) => `${file} ${sha256(readFileSync(join(project, file)))}`).join("\n"),
+  ).slice(0, 12);
+  const copy = memory(project, "code", version);
+  if (!existsSync(copy)) {
+    for (const file of files) {
+      mkdirSync(dirname(join(`${copy}.part`, file)), { recursive: true });
+      copyFileSync(join(project, file), join(`${copy}.part`, file));
+    }
+    mkdirSync(`${copy}.part`, { recursive: true });
+    renameSync(`${copy}.part`, copy);
+  }
+  return version;
+}
+
+/** The code as it is now, and the version each successful run was made with. */
+export function codeState(project: string): {
+  readonly version: string;
+  readonly runs: ReadonlyArray<{ readonly id: string; readonly version: string }>;
+} {
+  const runs = memory(project, "runs");
+  return {
+    version: codeVersion(project),
+    runs: (existsSync(runs) ? readdirSync(runs) : []).sort().flatMap((id) => {
+      const version = readJson(join(runs, id, "code.json"))?.version;
+      return version && readJson(join(runs, id, "metrics.json")) !== null ? [{ id, version }] : [];
+    }),
+  };
+}
+
+/**
+ * Clears what an earlier attempt left and records the code this one runs. `fresh` also drops the
+ * checkpoints, for a run whose code made them wrong. Doing it twice for one attempt changes nothing.
+ */
+export function prepare(project: string, id: string, attempt: number, fresh = false): void {
+  const dir = runDir(project, id);
+  mkdirSync(dir, { recursive: true });
+  const record = join(dir, "code.json");
+  if (readJson(record)?.attempt === attempt) return;
+  rmSync(join(dir, "metrics.json"), { force: true });
+  if (fresh) rmSync(join(dir, "checkpoints"), { recursive: true, force: true });
+  writeFileSync(record, JSON.stringify({ attempt, version: codeVersion(project) }));
+}
+
 function remote(compute: Extract<Compute, { kind: "ssh" }>, script: string) {
   const [command, ...args] = compute.command;
   return [command!, [...args, script]] as const;
@@ -250,10 +371,12 @@ export async function launch(
   compute: Compute,
   experiment: Experiment,
   attempt: number,
+  fresh = false,
 ): Promise<void> {
   const dir = runDir(project, experiment.id);
   mkdirSync(dir, { recursive: true });
   if (compute.kind === "ssh") {
+    prepare(project, experiment.id, attempt, fresh);
     const at = `.research/runs/${experiment.id}`;
     const script = `.research/remote/${experiment.id}.sh`;
     mkdirSync(memory(project, "remote"), { recursive: true });
@@ -267,14 +390,14 @@ export async function launch(
         "",
       ].join("\n"),
     );
-    const root = posix(compute.dir);
+    const root = remoteRoot(project, compute);
     await pipe(
       [
         "tar",
         [
           "-czf",
           "-",
-          ...["./.git", "./.venv", "./node_modules", "./.research/runs", "./.research/archive", "__pycache__"].map(
+          ...["./.git", "./.venv", "./node_modules", "./.research/runs", "./.research/archive", "./.research/code", "__pycache__"].map(
             (path) => `--exclude=${path}`,
           ),
           ".",
@@ -285,7 +408,7 @@ export async function launch(
     );
     const [command, args] = remote(
       compute,
-      `cd ${root} && mkdir -p ${at} && if [ "$(cat ${at}/attempt 2>/dev/null)" != ${attempt} ]; then cat ${at}/attempt > ${at}/stop 2>/dev/null; rm -f ${at}/exit ${at}/metrics.json; date +%s > ${at}/heartbeat; echo ${attempt} > ${at}/attempt; nohup sh ${script} > /dev/null 2>&1 < /dev/null & fi`,
+      `cd ${root} && mkdir -p ${at} && if [ "$(cat ${at}/attempt 2>/dev/null)" != ${attempt} ]; then cat ${at}/attempt > ${at}/stop 2>/dev/null; rm -${fresh ? "r" : ""}f ${at}/exit ${at}/metrics.json${fresh ? ` ${at}/checkpoints` : ""}; date +%s > ${at}/heartbeat; echo ${attempt} > ${at}/attempt; nohup sh ${script} > /dev/null 2>&1 < /dev/null & fi`,
     );
     const started = await exec(command, args);
     if (started.code !== 0) throw new Error(started.output.slice(-2_000));
@@ -298,7 +421,7 @@ export async function launch(
     writeFileSync(join(dir, "stop"), String(last.attempt));
     await sleep(STOP_MS);
   }
-  rmSync(join(dir, "metrics.json"), { force: true });
+  prepare(project, experiment.id, attempt, fresh);
   const spec = join(dir, "spec.json");
   writeFileSync(
     spec,
@@ -321,7 +444,7 @@ export async function stopAll(project: string, compute: Compute): Promise<void> 
   if (compute.kind === "ssh") {
     const [command, args] = remote(
       compute,
-      `cd ${posix(compute.dir)} && for run in .research/runs/*/; do [ -f "$run/exit" ] || cp "$run/attempt" "$run/stop"; done`,
+      `cd ${remoteRoot(project, compute)} && for run in .research/runs/*/; do [ -f "$run/exit" ] || cp "$run/attempt" "$run/stop"; done`,
     );
     await exec(command, args);
     return;
@@ -342,25 +465,30 @@ export function outcome(project: string, id: string, exitCode: number, timedOut 
   if (exitCode !== 0) return { status: "failed", detail: `Exit code ${exitCode}.\n${log}` };
   if (readJson(join(dir, "metrics.json")) === null)
     return { status: "failed", detail: `No readable metrics.json was written.\n${log}` };
-  return { status: "succeeded", detail: "" };
+  return { status: "succeeded", detail: "", metrics: sha256(readFileSync(join(dir, "metrics.json"))) };
 }
 
 export async function poll(project: string, compute: Compute, id: string): Promise<RunState> {
   const dir = runDir(project, id);
   if (compute.kind === "ssh") {
     const at = `.research/runs/${id}`;
-    const root = posix(compute.dir);
+    const root = remoteRoot(project, compute);
     const [command, args] = remote(
       compute,
-      `cd ${root} && if [ -f ${at}/exit ]; then echo ended $(cat ${at}/exit); else echo running $(( $(date +%s) - $(cat ${at}/heartbeat) )); fi`,
+      `cd ${root} && if [ -f ${at}/exit ]; then echo "@@ended $(cat ${at}/exit)"; else echo "@@running $(( $(date +%s) - $(cat ${at}/heartbeat) ))"; tail -c ${LOG_TAIL} ${at}/log.txt 2>/dev/null; fi; true`,
     );
     const { code, output } = await exec(command, args);
     if (code !== 0) throw new Error(output.slice(-2_000));
-    const [state, number] = output.trim().split("\n").at(-1)!.split(" ");
-    if (state === "running")
+    const answer = /@@(ended|running) (-?\d+)\r?\n?([\s\S]*)/.exec(output);
+    if (answer === null) throw new Error(`Unexpected answer from the remote machine: ${output.slice(-500)}`);
+    const [, state, number, log] = answer;
+    if (state === "running") {
+      // The whole log comes with the results; until then its end shows how the run is doing.
+      writeFileSync(join(dir, "log.txt"), log!);
       return Number(number) * 1000 > LOST_MS
         ? { status: "lost", detail: "The remote process stopped without a result." }
         : { status: "running", detail: "" };
+    }
     await pipe(
       remote(compute, `cd ${root} && tar -czf - --exclude=checkpoints ${at}`),
       ["tar", ["-xzf", "-"]],
@@ -385,11 +513,25 @@ const at = (value: unknown, path: string) =>
     .split(".")
     .reduce<unknown>((inner, key) => (inner as Record<string, unknown> | null)?.[key], value);
 
+/** The files that hold measured numbers. */
+const SOURCE = /^(\.\/)?\.research\/(analysis\/results\.json|runs\/[A-Za-z0-9_-]+\/metrics\.json)$/;
+
 /**
  * Checks every claimed number against the result file it cites and writes the ones that hold as
  * LaTeX macros, so the paper prints measured values only.
  */
-export function checkClaims(project: string): ReadonlyArray<string> {
+export function checkClaims(
+  project: string,
+  /** The SHA-256 of each run's metrics when it ended, by run id. */
+  metrics: Readonly<Record<string, string>> = {},
+): ReadonlyArray<string> {
+  const edited = Object.entries(metrics).flatMap(([id, digest]) => {
+    const file = join(runDir(project, id), "metrics.json");
+    return existsSync(file) && sha256(readFileSync(file)) === digest
+      ? []
+      : [`.research/runs/${id}/metrics.json is not what the run wrote. Restore it, or say in your summary why you cannot.`];
+  });
+  if (edited.length > 0) return edited;
   const claims = readJson(memory(project, "analysis", "claims.json"));
   if (!Array.isArray(claims)) return ["analysis/claims.json is missing or is not a JSON array."];
   if (claims.length === 0) return ["analysis/claims.json lists no claims."];
@@ -404,7 +546,11 @@ export function checkClaims(project: string): ReadonlyArray<string> {
       seen.add(claim.macro);
       const measured = at(readJson(join(project, String(claim.source))), String(claim.path));
       const digits = Number.isInteger(claim.digits) ? claim.digits : 2;
-      if (typeof claim.value !== "number" || typeof (claim.scale ?? 1) !== "number")
+      if (!SOURCE.test(String(claim.source).replaceAll("\\", "/")))
+        problems.push(
+          `${label}: source must be .research/analysis/results.json or a run's metrics.json, not ${claim.source}.`,
+        );
+      else if (typeof claim.value !== "number" || typeof (claim.scale ?? 1) !== "number")
         problems.push(`${label}: value and scale must be numbers.`);
       else if (typeof measured !== "number")
         problems.push(`${label}: ${claim.source} has no number at ${claim.path}.`);
@@ -534,4 +680,43 @@ export async function compilePaper(
   return missing === null
     ? { pdf: join(paper, "main.pdf"), log: "" }
     : { pdf: null, log: [...new Set(missing)].join("\n") };
+}
+
+/** Renders the pages of a PDF as images. An agent sees a layout only as an image. */
+const RENDER = `import pathlib, sys, pymupdf
+out = pathlib.Path(sys.argv[1])
+for name in sys.argv[2:]:
+    pdf = pathlib.Path(name)
+    with pymupdf.open(pdf) as document:
+        for index, page in enumerate(document):
+            page.get_pixmap(dpi=110).save(out / f"{pdf.stem}-{index + 1:02}.png")
+`;
+
+/**
+ * Writes the paper's pages and its figures as images to .research/preview/, with the lines that
+ * run into the margin in layout.txt. Returns why it could not, or "" when it did.
+ */
+export async function preview(project: string): Promise<string> {
+  const out = memory(project, "preview");
+  rmSync(out, { recursive: true, force: true });
+  mkdirSync(out, { recursive: true });
+  const paper = join(project, "paper");
+  const figures = join(paper, "figures");
+  const pdfs = [
+    join(paper, "main.pdf"),
+    ...(existsSync(figures) ? filesIn(figures).map((file) => join(figures, file)) : []),
+  ].filter((file) => file.endsWith(".pdf") && existsSync(file));
+  const log = join(paper, "main.log");
+  if (existsSync(log))
+    writeFileSync(
+      join(out, "layout.txt"),
+      readFileSync(log, "utf8").match(/^Overfull \\hbox .*$/gm)?.join("\n") ?? "Every line fits.",
+    );
+  if (pdfs.length === 0) return "There is no PDF yet.";
+  const { code, output } = await exec(
+    "uv",
+    ["run", "--no-project", "--with", "pymupdf", "python", "-c", RENDER, out, ...pdfs],
+    { timeoutMs: 300_000 },
+  );
+  return code === 0 ? "" : output.slice(-1_000);
 }

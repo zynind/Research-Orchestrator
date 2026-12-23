@@ -1,36 +1,33 @@
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { WorkflowRunNode } from "@t3tools/client-runtime/workflows";
-import { type EnvironmentId, type WorkflowStep } from "@t3tools/contracts";
-import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
+import { type EnvironmentId, ThreadId, type WorkflowStep } from "@t3tools/contracts";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
 import { CheckIcon, EllipsisIcon } from "lucide-react";
-import { lazy, Suspense, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useAssetUrlState } from "../../assets/assetUrls";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { isElectron } from "../../env";
 import { cn } from "../../lib/utils";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
-import { projectEnvironment } from "../../state/projects";
+import { useQuietThreadShellSelector } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
-import ChatMarkdown from "../ChatMarkdown";
 import { Button } from "../ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { SidebarInset } from "../ui/sidebar";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { WorkflowRunFeed } from "../workflows/WorkflowRunFeed";
 import { WorkflowsEmpty } from "../workflows/WorkflowsEmpty";
 import { useWorkflowsStarting } from "../workflows/useWorkflowEnvironmentIds";
+import { ActivityTable } from "./ActivityTable";
 import { AgentChat } from "./AgentChat";
+import { Experiments } from "./Experiments";
 import { NewResearch } from "./NewResearch";
-import {
-  researchExperiments,
-  researchFolder,
-  researchStages,
-  type ResearchExperiment,
-} from "./research.logic";
+import { ResearchDocuments, ResearchQuestion } from "./ResearchDocuments";
+import { researchExperiments, researchFolder, researchStages } from "./research.logic";
 import { RenameInput } from "./RenameInput";
 import { useResearchActions } from "./useResearchActions";
 import { useStageLabels } from "./useStageLabels";
@@ -42,7 +39,7 @@ const BrowserDocumentFrame = lazy(() =>
   })),
 );
 
-type Tab = "chat" | "progress" | "experiments" | "paper" | "memory";
+type Tab = "chat" | "progress" | "experiments" | "paper" | "documents";
 
 export interface ResearchSearch {
   readonly run?: string | undefined;
@@ -182,6 +179,9 @@ function RunTitle({
   );
 }
 
+const turnOf = (shell: EnvironmentThreadShell | null) =>
+  shell === null ? null : `${shell.latestRun?.runId}:${shell.latestRun?.status}`;
+
 function ResearchRun({
   environmentId,
   node,
@@ -199,8 +199,25 @@ function ResearchRun({
     serverEnvironment.workflowRun({ environmentId, input: { runId } }),
   );
   const steps = detail.data?.steps ?? [];
+  const turns = detail.data?.turns ?? [];
   const folder = researchFolder(detail.data?.run ?? node.run, steps);
   const tab: Tab = search.tab ?? "chat";
+  // Another model takes over within a step, which changes the thread and not the run.
+  const working = steps.findLast(
+    ({ kind, status, environmentId: elsewhere }) =>
+      kind === "agent" && status === "running" && elsewhere === null,
+  );
+  const turn = useQuietThreadShellSelector(
+    working?.threadId == null ? null : { environmentId, threadId: ThreadId.make(working.threadId) },
+    turnOf,
+  );
+  const { refresh } = detail;
+  const readTurn = useRef(turn);
+  useEffect(() => {
+    if (readTurn.current === turn) return;
+    readTurn.current = turn;
+    refresh();
+  }, [turn, refresh]);
   const show = (next: Tab) => go({ run: runId, ...(next === "chat" ? {} : { tab: next }) });
 
   return (
@@ -227,8 +244,8 @@ function ResearchRun({
           <Toggle value="paper">
             <T context="the research paper">Paper</T>
           </Toggle>
-          <Toggle value="memory">
-            <T context="the notes agents share">Memory</T>
+          <Toggle value="documents">
+            <T context="the notes, plan and other texts of a study">Documents</T>
           </Toggle>
         </ToggleGroup>
       </div>
@@ -237,40 +254,77 @@ function ResearchRun({
           environmentId={environmentId}
           node={node}
           steps={steps}
+          turns={turns}
+          folder={folder}
           pinned={search.thread ?? null}
           onPin={(thread) => go({ run: runId, ...(thread === null ? {} : { thread }) })}
           onReview={() => show("progress")}
           onExperiments={() => show("experiments")}
+          onPaper={() => show("paper")}
         />
       ) : tab === "paper" ? (
         <Paper environmentId={environmentId} folder={folder} revision={node.run.updatedAt} />
       ) : (
         <div className="@container/feed min-h-0 flex-1 overflow-y-auto">
           {tab === "progress" ? (
-            <WorkflowRunFeed
-              key={runId}
-              environmentId={environmentId}
-              node={node}
-              parent={null}
-              shownTab={null}
-              embedded
-              onSelect={(next) => {
-                if (next !== null) go({ run: next });
-              }}
-              onOpenThread={(thread) => go({ run: runId, thread: thread.threadId })}
-              onOpenReference={(reference) => {
-                if (reference.url !== null) window.open(reference.url, "_blank", "noopener");
-              }}
-            />
+            <div className="flex flex-col">
+              {node.questions.length === 0 ? null : (
+                <div className="px-5 pt-5">
+                  {node.questions.map((question) => (
+                    <ResearchQuestion
+                      key={`${question.name}:${question.askedAt}`}
+                      environmentId={environmentId}
+                      folder={folder}
+                      question={question}
+                      onOpenThread={(thread) => go({ run: runId, thread })}
+                      onPaper={() => show("paper")}
+                    />
+                  ))}
+                </div>
+              )}
+              <ActivityTable
+                environmentId={environmentId}
+                steps={steps}
+                turns={turns}
+                loading={detail.data === null && detail.error === null}
+                onOpenThread={(thread) => go({ run: runId, thread })}
+              />
+              {/* A paused run says why, and is resumed, in its steps, so they come first. */}
+              <Collapsible
+                key={node.run.status === "paused" ? "paused" : "running"}
+                defaultOpen={node.run.status === "paused"}
+                className={node.run.status === "paused" ? "-order-1 border-b" : "border-t"}
+              >
+                <CollapsibleTrigger className="w-full px-5 py-3 text-start text-sm text-muted-foreground hover:text-foreground">
+                  <T>Technical details of every step</T>
+                </CollapsibleTrigger>
+                <CollapsiblePanel>
+                  <WorkflowRunFeed
+                    key={runId}
+                    environmentId={environmentId}
+                    node={node}
+                    parent={null}
+                    shownTab={null}
+                    embedded
+                    onSelect={(next) => {
+                      if (next !== null) go({ run: next });
+                    }}
+                    onOpenThread={(thread) => go({ run: runId, thread: thread.threadId })}
+                    onOpenReference={(reference) => {
+                      if (reference.url !== null) window.open(reference.url, "_blank", "noopener");
+                    }}
+                  />
+                </CollapsiblePanel>
+              </Collapsible>
+            </div>
           ) : tab === "experiments" ? (
-            <Experiments experiments={researchExperiments(steps)} />
-          ) : (
-            <Memory
-              // Each note an agent leaves reads the file again.
-              key={steps.filter((step) => step.name.startsWith("memory/") && step.endedAt).length}
+            <Experiments
               environmentId={environmentId}
               folder={folder}
+              experiments={researchExperiments(steps)}
             />
+          ) : (
+            <ResearchDocuments environmentId={environmentId} folder={folder} steps={steps} />
           )}
         </div>
       )}
@@ -314,64 +368,6 @@ function Stages({
   );
 }
 
-function Experiments({ experiments }: { readonly experiments: ReadonlyArray<ResearchExperiment> }) {
-  const gt = useGT();
-  const m = useMessages();
-  const states: Record<ResearchExperiment["state"], string> = {
-    planned: gt({ context: "experiment state" })`Planned`,
-    running: gt({ context: "experiment state" })`Running`,
-    succeeded: gt({ context: "experiment state" })`Succeeded`,
-    failed: gt({ context: "experiment state" })`Failed`,
-    lost: gt({ context: "experiment state" })`Interrupted`,
-  };
-  if (experiments.length === 0) {
-    return (
-      <Note>
-        <T>No experiments yet.</T>
-      </Note>
-    );
-  }
-  return (
-    <div className="p-5">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>{gt`Experiment`}</TableHead>
-            <TableHead>{gt`Status`}</TableHead>
-            <TableHead>{gt`Duration`}</TableHead>
-            <TableHead>{gt`Purpose`}</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {experiments.map((experiment) => (
-            <TableRow key={experiment.id}>
-              <TableCell>
-                <span className="font-mono text-xs">{experiment.id}</span>
-              </TableCell>
-              <TableCell>
-                <span
-                  className={cn(experiment.state === "failed" && "text-destructive-foreground")}
-                >
-                  {states[experiment.state]}
-                </span>
-              </TableCell>
-              <TableCell>
-                {experiment.startedAt === null || experiment.endedAt === null
-                  ? ""
-                  : formatDuration(
-                      Date.parse(experiment.endedAt) - Date.parse(experiment.startedAt),
-                      m,
-                    )}
-              </TableCell>
-              <TableCell className="min-w-64 whitespace-normal">{experiment.purpose}</TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
-  );
-}
-
 function Paper({
   environmentId,
   folder,
@@ -408,39 +404,5 @@ function Paper({
         <T>No paper yet.</T>
       )}
     </Note>
-  );
-}
-
-function Memory({
-  environmentId,
-  folder,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly folder: string | null;
-}) {
-  const file = useEnvironmentQuery(
-    folder === null
-      ? null
-      : projectEnvironment.readFile({
-          environmentId,
-          input: { cwd: folder, relativePath: ".research/STATE.md", allowMissing: true },
-        }),
-  );
-  if (file.error !== null) return <Note>{file.error}</Note>;
-  if (file.data === null || file.data.exists === false) {
-    return (
-      <Note>
-        {file.isPending ? <T>Loading the shared memory…</T> : <T>No shared memory yet.</T>}
-      </Note>
-    );
-  }
-  return (
-    <div className="mx-auto w-full max-w-3xl p-5">
-      <ChatMarkdown
-        text={file.data.contents}
-        cwd={folder ?? undefined}
-        environmentId={environmentId}
-      />
-    </div>
   );
 }

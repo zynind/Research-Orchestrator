@@ -1,24 +1,52 @@
 import type {
+  McpServerConfig,
   ModelSelection,
   ServerProvider,
   WorkflowRun,
   WorkflowRunEntry,
   WorkflowStep,
+  WorkflowTurn,
 } from "@t3tools/contracts";
 import { formatModelSlugName } from "@t3tools/shared/model";
 
 export const RESEARCH_WORKFLOW = "research";
+
+/** The MCP servers research can use, by the name each is saved under. */
+export const RESEARCH_TOOLS = {
+  undermind: {
+    name: "undermind",
+    config: {
+      enabled: true,
+      transport: { type: "http", url: "https://mcp.undermind.ai/mcp", headers: [] },
+    },
+  },
+  colab: {
+    name: "colab-mcp",
+    config: {
+      enabled: true,
+      transport: {
+        type: "stdio",
+        command: "uvx",
+        args: ["git+https://github.com/googlecolab/colab-mcp"],
+        env: [],
+      },
+    },
+  },
+} as const satisfies Record<string, { readonly name: string; readonly config: McpServerConfig }>;
 
 export const RESEARCH_STAGES = ["plan", "design", "experiments", "analysis", "paper"] as const;
 export type ResearchStage = (typeof RESEARCH_STAGES)[number];
 export type StageState = "done" | "current" | "ahead";
 
 const STAGE_OF: ReadonlyArray<readonly [RegExp, ResearchStage]> = [
-  [/^(intake$|assess|inputs\/)/, "plan"],
+  [/^(intake$|machine\/|assess|inputs\/)/, "plan"],
   [/^(design|approve-design)/, "design"],
-  [/^(implement|analyst$|run\/|analyze\/|approve-main|pilot$|main$)/, "experiments"],
+  [
+    /^(implement|analyst$|run\/|analyze\/|approve-main|decide\/|code\/|pilot$|main$|extra\/)/,
+    "experiments",
+  ],
   [/^(final-analysis|claims)/, "analysis"],
-  [/^(paper|approve-paper|unchecked-citations)/, "paper"],
+  [/^(literature|paper|approve-paper|unchecked-citations)/, "paper"],
 ];
 
 /** The stage a step belongs to, or null for one that belongs to none. */
@@ -77,6 +105,10 @@ export interface ResearchExperiment {
   readonly state: "planned" | "running" | "succeeded" | "failed" | "lost";
   readonly startedAt: string | null;
   readonly endedAt: string | null;
+  /** Its time limit, or null when no plan names it. */
+  readonly maxHours: number | null;
+  /** Why its last attempt failed, with the end of its log. */
+  readonly detail: string;
 }
 
 /**
@@ -106,10 +138,12 @@ export function researchExperiments(
     for (const entry of plannedExperiments(step.result)) {
       const id = field(entry, "id");
       const purpose = field(entry, "purpose");
+      const maxHours = field(entry, "maxHours");
       if (typeof id !== "string") continue;
       const known = found.get(id);
       found.set(id, {
-        ...(known ?? { id, state: "planned", startedAt: null, endedAt: null }),
+        ...(known ?? { id, state: "planned", startedAt: null, endedAt: null, detail: "" }),
+        maxHours: typeof maxHours === "number" ? maxHours : (known?.maxHours ?? null),
         purpose: typeof purpose === "string" ? purpose : (known?.purpose ?? ""),
       });
     }
@@ -117,7 +151,13 @@ export function researchExperiments(
       /^run\/([^/]+)\/(?:.*\/)?(start|look|colab|result)(?:\/|$)/.exec(step.name) ?? [];
     if (id === undefined) continue;
     const known = found.get(id);
-    const status = field(step.result, "status");
+    // Reading the end of a long log can cut the result short, as with the plans above.
+    const status =
+      field(step.result, "status") ??
+      (typeof step.result === "string"
+        ? /"status"\s*:\s*"(\w+)"/.exec(step.result)?.[1]
+        : undefined);
+    const detail = field(step.result, "detail");
     const ended = status === "succeeded" || status === "failed" || status === "lost";
     found.set(id, {
       id,
@@ -127,8 +167,16 @@ export function researchExperiments(
         : last === "start" || status === "running"
           ? "running"
           : (known?.state ?? "running"),
-      startedAt: known?.startedAt ?? step.startedAt,
+      // Each attempt counts from its own start.
+      startedAt: last === "start" ? step.startedAt : (known?.startedAt ?? step.startedAt),
       endedAt: ended ? step.endedAt : null,
+      maxHours: known?.maxHours ?? null,
+      detail:
+        !ended || status === "succeeded"
+          ? ""
+          : typeof detail === "string"
+            ? detail
+            : (known?.detail ?? ""),
     });
   }
   return [...found.values()];
@@ -205,6 +253,41 @@ export function isUnread(
   if (run.status === "cancelled") return false;
   if (run.endedAt === null && !asks && run.status !== "paused") return false;
   return entry?.seenAt === undefined || entry.seenAt < (run.endedAt ?? run.updatedAt);
+}
+
+export interface ResearchNews {
+  /** Differs for each thing worth telling, so none is told twice. */
+  readonly key: string;
+  readonly runId: string;
+  readonly kind: "decision" | "paused" | "finished" | "stopped";
+}
+
+/** What a person should hear about: open questions, and runs that paused or ended by themselves. */
+export function researchNews(
+  nodes: ReadonlyArray<{
+    readonly run: Pick<WorkflowRun, "runId" | "status" | "pauses" | "resumesAt" | "endedAt">;
+    readonly questions: ReadonlyArray<{ readonly name: string; readonly askedAt: string }>;
+  }>,
+): ReadonlyArray<ResearchNews> {
+  return nodes.flatMap(({ run, questions }) => {
+    const { runId, status } = run;
+    const news = questions.map(({ name, askedAt }): ResearchNews => ({
+      key: `${runId}:${name}:${askedAt}`,
+      runId,
+      kind: "decision",
+    }));
+    if (status === "paused" && run.resumesAt === null) {
+      news.push({ key: `${runId}:paused:${run.pauses}`, runId, kind: "paused" });
+    }
+    if (status === "completed" || status === "stopped") {
+      news.push({
+        key: `${runId}:${run.endedAt}`,
+        runId,
+        kind: status === "completed" ? "finished" : "stopped",
+      });
+    }
+    return news;
+  });
 }
 
 export const isSnoozed = (entry: WorkflowRunEntry | undefined, nowMs: number) =>
@@ -293,3 +376,241 @@ export const modelLabel = (
   providers
     .find((provider) => provider.instanceId === instanceId)
     ?.models.find(({ slug }) => slug === model)?.name ?? formatModelSlugName(model);
+
+export type ActivityWork =
+  | { readonly type: "agent" | "tookOver"; readonly step: string }
+  | { readonly type: "limit"; readonly resumesAt: string | null }
+  | { readonly type: "read" }
+  | { readonly type: "machine"; readonly problems: number }
+  | {
+      readonly type: "experiment";
+      readonly id: string;
+      readonly attempt: number;
+      readonly state: "running" | "succeeded" | "failed" | "lost";
+    }
+  | {
+      readonly type: "check";
+      readonly what: "claims" | "citations" | "compile";
+      readonly problems: number;
+    }
+  | { readonly type: "ask" }
+  | { readonly type: "answer"; readonly choice: string; readonly reason: string };
+
+export interface Activity {
+  readonly key: string;
+  readonly at: string;
+  readonly endedAt: string | null;
+  /** A model by its provider, or which part of the program did it. */
+  readonly by:
+    | { readonly instanceId: string | null; readonly model: string | null }
+    | "python"
+    | "coordinator"
+    | "person";
+  readonly work: ActivityWork;
+  readonly failed: boolean;
+  readonly threadId: string | null;
+}
+
+/**
+ * What happened, one row per piece of work, oldest first: each agent turn under the model that ran
+ * it, each attempt of an experiment, and what the coordinator checked or asked.
+ */
+export function researchActivity(
+  steps: ReadonlyArray<WorkflowStep>,
+  turns: ReadonlyArray<WorkflowTurn>,
+): ReadonlyArray<Activity> {
+  const rows: Array<Activity> = [];
+  const experiments = new Map<string, number>();
+  for (const step of steps) {
+    const base = {
+      key: step.name,
+      at: step.startedAt,
+      endedAt: step.endedAt,
+      failed: step.status === "failed",
+      threadId: step.threadId,
+    };
+    if (step.kind === "agent") {
+      const own = turns.filter(
+        (turn) =>
+          turn.threadId === step.threadId &&
+          (turn.endedAt === null || turn.endedAt >= step.startedAt) &&
+          (step.endedAt === null || turn.startedAt <= step.endedAt),
+      );
+      if (own.length === 0) {
+        rows.push({
+          ...base,
+          by: { instanceId: null, model: null },
+          work: { type: "agent", step: step.name },
+        });
+      }
+      own.forEach((turn, index) => {
+        const by = { instanceId: turn.instanceId, model: turn.model };
+        // A turn that only answers a message of the person is part of the same work.
+        if (index === 0 || turn.tookOver) {
+          const until = own.slice(index + 1).find(({ tookOver }) => tookOver);
+          rows.push({
+            ...base,
+            key: `${step.name}#${index}`,
+            at: index === 0 ? step.startedAt : turn.startedAt,
+            endedAt: until === undefined ? step.endedAt : turn.endedAt,
+            failed: base.failed && until === undefined,
+            by,
+            work: { type: turn.tookOver && index > 0 ? "tookOver" : "agent", step: step.name },
+          });
+        }
+        if (turn.limited && turn.endedAt !== null) {
+          rows.push({
+            ...base,
+            key: `${step.name}#${index}/limit`,
+            at: turn.endedAt,
+            endedAt: turn.endedAt,
+            by,
+            work: { type: "limit", resumesAt: turn.resumesAt },
+          });
+        }
+      });
+      continue;
+    }
+    if (step.kind === "ask") {
+      const choice = field(step.result, "choice");
+      const reason = field(step.result, "reason");
+      rows.push({
+        ...base,
+        by: "coordinator",
+        work: { type: "ask" },
+      });
+      if (step.endedAt !== null && typeof choice === "string") {
+        rows.push({
+          ...base,
+          key: `${step.name}/answer`,
+          at: step.endedAt,
+          by: "person",
+          work: { type: "answer", choice, reason: typeof reason === "string" ? reason : "" },
+        });
+      }
+      continue;
+    }
+    if (step.kind !== "step") continue;
+    const problems = Array.isArray(step.result) ? step.result.length : 0;
+    const check = /(?:^|\/)(claims(?:-reviewed)?|citations|compile)\/check\/\d+$/.exec(
+      step.name,
+    )?.[1];
+    const run = /^run\/([^/]+)\/(\d+)\/(start|look|result)(?:\/|$)/.exec(step.name);
+    if (step.name === "intake") rows.push({ ...base, by: "coordinator", work: { type: "read" } });
+    else if (/^machine\/\d+$/.test(step.name) && problems > 0)
+      rows.push({ ...base, by: "coordinator", work: { type: "machine", problems } });
+    else if (check !== undefined && step.endedAt !== null)
+      rows.push({
+        ...base,
+        by: "coordinator",
+        work: {
+          type: "check",
+          what: check === "citations" || check === "compile" ? check : "claims",
+          problems,
+        },
+      });
+    else if (run) {
+      const [, id = "", attempt = "1", part] = run;
+      const key = `run/${id}/${attempt}`;
+      // An agent runs a Colab experiment, and its own row says so.
+      if (part === "result") continue;
+      const at = experiments.get(key);
+      if (at === undefined) {
+        experiments.set(key, rows.length);
+        rows.push({
+          ...base,
+          key,
+          endedAt: null,
+          by: "python",
+          work: { type: "experiment", id, attempt: Number(attempt), state: "running" },
+        });
+      } else {
+        const status = field(step.result, "status");
+        if (status === "succeeded" || status === "failed" || status === "lost") {
+          rows[at] = {
+            ...rows[at]!,
+            endedAt: step.endedAt,
+            failed: status === "failed",
+            work: { type: "experiment", id, attempt: Number(attempt), state: status },
+          };
+        }
+      }
+    }
+  }
+  const colab = new Set(
+    steps.flatMap(({ name }) => /^(run\/[^/]+\/\d+)\/colab$/.exec(name)?.[1] ?? []),
+  );
+  return rows
+    .filter(({ key, by }) => by !== "python" || !colab.has(key))
+    .sort((left, right) => left.at.localeCompare(right.at));
+}
+
+/** What a run was given, as opposed to what it found. */
+const SETUP = /config|param|setting|version|seed|split|args|environment/i;
+
+/**
+ * The numbers of a metrics file worth showing, by their path: its `summary` when the experiment
+ * wrote one, else every number outside its setup and its lists, which hold one row per fit or epoch.
+ */
+export function metricNumbers(metrics: unknown): ReadonlyArray<readonly [string, number]> {
+  const numbers = (value: unknown, path: string): ReadonlyArray<readonly [string, number]> => {
+    if (typeof value === "number") return [[path, value]];
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return [];
+    return Object.entries(value).flatMap(([key, inner]) =>
+      SETUP.test(key) ? [] : numbers(inner, path === "" ? key : `${path}.${key}`),
+    );
+  };
+  const summary = numbers(field(metrics, "summary"), "");
+  return summary.length > 0 ? summary : numbers(metrics, "");
+}
+
+/** What an agent step does; `of` names the work it belongs to. */
+export type AgentWork =
+  | { readonly type: "review" | "fix" | "compare" | "work" | "again"; readonly of: string }
+  | { readonly type: "repair" | "colab"; readonly of: string };
+
+export function agentWork(step: string): AgentWork {
+  const experiment = /^run\/([^/]+)\/\d+\/(repair|colab)$/.exec(step);
+  if (experiment) {
+    return { type: experiment[2] === "colab" ? "colab" : "repair", of: experiment[1] ?? "" };
+  }
+  const round = /^(.+)\/(review|fix)\/\d+(?:\/more\/\d+)?$/.exec(step);
+  if (round) return { type: round[2] === "review" ? "review" : "fix", of: round[1] ?? "" };
+  if (/^code\/.+\/compare$/.test(step)) return { type: "compare", of: step };
+  const again = /^(assess|design\/revise|paper\/revise)\/\d+$/.exec(step);
+  if (again) return { type: "again", of: again[1]?.split("/")[0] ?? "" };
+  return { type: "work", of: step };
+}
+
+export type ResearchDocument = "memory" | "assessment" | "plan" | "literature" | "analysis";
+
+/** Where the agents keep each document, and the step that first writes it. */
+export const RESEARCH_DOCUMENTS: Record<
+  ResearchDocument,
+  { readonly path: string; readonly writtenBy: RegExp }
+> = {
+  memory: { path: ".research/STATE.md", writtenBy: /^intake$/ },
+  assessment: { path: ".research/assessment.md", writtenBy: /^assess$/ },
+  plan: { path: ".research/plan.md", writtenBy: /^design$/ },
+  literature: { path: ".research/literature.md", writtenBy: /^literature$/ },
+  analysis: { path: ".research/analysis/final.md", writtenBy: /^final-analysis$/ },
+};
+
+/** The documents the study has so far, the shared notes first. */
+export const researchDocuments = (
+  steps: ReadonlyArray<Pick<WorkflowStep, "name" | "endedAt">>,
+): ReadonlyArray<ResearchDocument> =>
+  (Object.keys(RESEARCH_DOCUMENTS) as ReadonlyArray<ResearchDocument>).filter((document) =>
+    steps.some(
+      ({ name, endedAt }) => endedAt !== null && RESEARCH_DOCUMENTS[document].writtenBy.test(name),
+    ),
+  );
+
+/** What a person wants to read before answering the question. */
+export function documentsForQuestion(name: string): ReadonlyArray<ResearchDocument> {
+  if (name.startsWith("inputs/")) return ["assessment"];
+  if (name.startsWith("approve-design/")) return ["plan", "assessment"];
+  if (name.startsWith("approve-main") || name.startsWith("decide/")) return ["plan"];
+  if (name.startsWith("approve-paper/")) return ["analysis", "literature"];
+  return [];
+}

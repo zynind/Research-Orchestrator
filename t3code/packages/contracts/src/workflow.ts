@@ -353,6 +353,22 @@ export const WorkflowReferenceKind = {
 export const WorkflowIssueAddress = IssueRef;
 export const WorkflowPullRequestAddress = PullRequestRef;
 
+/** One turn of an agent's thread. A step has several when another model took over at a limit. */
+export const WorkflowTurn = Schema.Struct({
+  threadId: Schema.String,
+  instanceId: Schema.String,
+  model: Schema.String,
+  startedAt: Schema.String,
+  endedAt: Schema.NullOr(Schema.String),
+  /** Whether the provider refused it because its usage limit was reached. */
+  limited: Schema.Boolean,
+  /** Whether it carries on a turn that was refused for that reason. */
+  tookOver: Schema.Boolean,
+  /** When the work goes on by itself, for a limited turn that no other model could take over. */
+  resumesAt: Schema.NullOr(Schema.String),
+});
+export type WorkflowTurn = typeof WorkflowTurn.Type;
+
 /** One run with its steps, in the order they started, and what it touched. */
 export const WorkflowRunDetail = Schema.Struct({
   run: WorkflowRun,
@@ -362,6 +378,8 @@ export const WorkflowRunDetail = Schema.Struct({
   questions: Schema.optional(Schema.Array(WorkflowQuestion)),
   /** Summaries of the runs it directly invoked, including runs the list leaves out. */
   children: Schema.optional(Schema.Array(WorkflowRun)),
+  /** The turns of its agents' threads here, oldest first. Absent from an older server. */
+  turns: Schema.optional(Schema.Array(WorkflowTurn)),
 });
 export type WorkflowRunDetail = typeof WorkflowRunDetail.Type;
 

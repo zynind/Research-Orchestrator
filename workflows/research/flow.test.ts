@@ -54,7 +54,7 @@ const experiment = (id: string, phase: string, mode = "ok") => ({
   id, phase, purpose: id, command: `node job.cjs ${mode}`, maxHours: 0.01,
 });
 const decide = (decision: string, more: object = {}) => ({
-  ...work, decision, question: "", experiments: [], ...more,
+  ...work, decision, question: "", experiments: [], drop: [], ...more,
 });
 
 async function play(options: {
@@ -76,10 +76,16 @@ fs.writeFileSync(d+"/metrics.json",'{"acc":0.5}');`,
     dir, names: new Set(), briefs: {}, asked: {}, turns: [],
     answers: { "approve-design/1": ["Approve"], "approve-main": ["Run"], "approve-paper/1": ["Approve"], ...options.answers },
     agent: (name: string) => {
-      const given = options.agents?.[name] ?? options.analyses?.[name];
+      const scripted = options.agents?.[name] ?? options.analyses?.[name];
+      const given = typeof scripted === "function" ? scripted(dir) : scripted;
       if (given) return given;
-      if (/\/review\/\d+$/.test(name)) return { verdict: "approved", summary: "fine", issues: [] };
-      if (name.endsWith("/repair")) writeFileSync(join(dir, "fixed"), "");
+      if (/\/review\/\d+$/.test(name)) return { complete: true, verdict: "approved", summary: "fine", issues: [] };
+      if (name.endsWith("/repair")) {
+        writeFileSync(join(dir, "fixed"), "");
+        return { ...work, restart: false };
+      }
+      if (name.endsWith("/colab")) return { ...work, available: false };
+      if (name.endsWith("/compare")) return { summary: "same", invalid: [] };
       if (name.startsWith("assess")) return { title: "Study", ...work, ready: true, missing: [] };
       if (name.startsWith("design"))
         return { ...work, experiments: [experiment("p", "pilot"), experiment("m", "main", options.main)] };
@@ -132,6 +138,46 @@ test("without approvals nobody is asked, and a broken experiment is repaired", a
   assert.deepEqual(asked, {});
   assert.ok(names.has("run/m/1/repair"));
   assert.equal(starts("m"), 2);
+  assert.ok(![...names].some((name) => name.startsWith("code/main")  && name.includes("review")), "no code changed");
+});
+
+test("a repair that changes the code is reviewed, and the runs it makes wrong run again", async () => {
+  const { result, starts, briefs, names, dir } = await play({
+    main: "broken",
+    agents: {
+      "run/m/1/repair": (dir: string) => {
+        writeFileSync(join(dir, "fixed"), "");
+        writeFileSync(join(dir, "job.cjs"), `${readFileSync(join(dir, "job.cjs"), "utf8")}\n// repaired`);
+        return { ...work, restart: true };
+      },
+      "code/main/1/compare": { summary: "The pilot used the bug.", invalid: ["p", "unknown"] },
+    },
+  });
+  assert.ok(existsSync(result.pdf), String(result));
+  assert.ok(names.has("code/main/1/review/1"));
+  assert.match(briefs["code/main/1/compare"], /- p: \.research\/code\/\w{12}\//);
+  assert.doesNotMatch(briefs["code/main/1/compare"], /- m: /, "m already ran with the repaired code");
+  assert.deepEqual([starts("p"), starts("m")], [2, 2]);
+  assert.ok(!names.has("code/main/2/compare"), "every run now has the same code");
+  assert.match(readFileSync(join(dir, ".research/STATE.md"), "utf8"), /Run p again, because the code changed/);
+});
+
+test("the pilot analysis can drop a planned experiment", async () => {
+  const { starts, asked } = await play({
+    analyses: { "analyze/pilot": decide("add_experiments", { drop: ["m"], experiments: [experiment("m2", "main")] }) },
+    answers: { "claims/unresolved/5": ["Stop"] },
+  });
+  assert.deepEqual([starts("m"), starts("m2")], [0, 1]);
+  assert.match(asked["approve-main"].data.body, /Planned, but not run: 1/);
+});
+
+test("the author also gets minor issues of the paper, once", async () => {
+  const minor = { complete: true, verdict: "approved", summary: "ok", issues: [{ severity: "minor", problem: "Dull title", evidence: "x:1", fix: "y" }] };
+  const { result, briefs, names } = await play({ agents: { "paper/review/1": minor } });
+  assert.ok(existsSync(result.pdf), String(result));
+  assert.match(briefs["paper/fix/1"], /Dull title/);
+  assert.ok(!names.has("paper/review/2"));
+  assert.ok(existsSync(join(world.dir, ".research/preview/main-01.png")), "the reviewer sees the pages");
 });
 
 test("an answer to the analyst's question reaches it and can add experiments", async () => {
@@ -166,7 +212,7 @@ test("experiments stop at the most rounds allowed", async () => {
 });
 
 test("missing inputs, revisions, open review issues and stopping are handled", async () => {
-  const blocking = { verdict: "changes_needed", summary: "no", issues: [{ severity: "blocking", problem: "Leak", evidence: "x:1", fix: "y" }] };
+  const blocking = { complete: true, verdict: "changes_needed", summary: "no", issues: [{ severity: "blocking", problem: "Leak", evidence: "x:1", fix: "y" }] };
   const { result, asked, briefs, names } = await play({
     agents: {
       assess: { title: "Study", ...work, ready: false, missing: ["Data"] },
@@ -185,6 +231,26 @@ test("missing inputs, revisions, open review issues and stopping are handled", a
   assert.ok(![...names].some((name) => name.startsWith("implement")));
 });
 
+test("a review that stopped halfway is finished by its reviewer, not fixed by the author", async () => {
+  const half = { complete: false, verdict: "changes_needed", summary: "Read one file", issues: [{ severity: "blocking", problem: "Not checked", evidence: "", fix: "" }] };
+  const whole = { complete: true, verdict: "approved", summary: "fine", issues: [] };
+  const { names, asked } = await play({
+    agents: {
+      "design/review/1": half,
+      "design/review/1/more/1": half,
+      "design/review/1/more/2": whole,
+      "implement/data/review/1": half,
+      "implement/data/review/1/more/1": half,
+      "implement/data/review/1/more/2": half,
+    },
+    answers: { "approve-main": ["Stop"] },
+  });
+  assert.ok(names.has("design/review/1/more/2"));
+  assert.ok(![...names].some((name) => /^(design|implement\/data)\/fix/.test(name)));
+  assert.doesNotMatch(asked["approve-design/1"].data.body, /not finished/);
+  assert.ok(names.has("implement/methods"), "an unfinished review does not stop the study");
+});
+
 test("what the person repairs by hand is checked again", async () => {
   let looks = 0;
   const wrong = '[{"macro":"Acc","value":0.9,"digits":2,"source":".research/runs/m/metrics.json","path":"acc"}]';
@@ -199,6 +265,24 @@ test("what the person repairs by hand is checked again", async () => {
   assert.equal(looks, 1);
   assert.match(asked["claims/unresolved/6"].data.body, /claims 0.9/);
   assert.ok(existsSync(result.pdf), String(result));
+});
+
+test("a failed Colab experiment is repaired and tried again", async () => {
+  const { result, names, starts } = await play({
+    payload: { compute: { kind: "colab" } },
+    agents: Object.fromEntries(
+      ["p/1", "m/2"].map((run) => [
+        `run/${run}/colab`,
+        (dir: string) => {
+          writeFileSync(join(dir, ".research/runs", run.split("/")[0]!, "metrics.json"), '{"acc":0.5}');
+          return { ...work, available: true };
+        },
+      ]).concat([["run/m/1/colab", { ...work, available: true }]] as any),
+    ),
+  });
+  assert.ok(existsSync(result.pdf), String(result));
+  assert.ok(names.has("run/m/1/repair") && names.has("run/m/2/result"));
+  assert.equal(starts("m"), 0);
 });
 
 test("Colab without its tools ends as failed experiments, not as invented results", async () => {
