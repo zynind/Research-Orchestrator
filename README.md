@@ -12,7 +12,7 @@ The agents use their official CLIs (Claude Code, Codex, Antigravity) with your s
 4. **Analysis**: a program, not an agent, checks every number against the result files.
 5. **Paper**: LaTeX and PDF. References are checked against Crossref and arXiv. *You approve.*
 
-A model from another provider reviews each stage of work when one is available.
+A model from another provider reviews each stage of work when one is available, and the other providers take turns. The code is written and reviewed in three parts: data, methods, and pipeline.
 
 ## What is in this repo
 
@@ -72,7 +72,7 @@ If your Claude Code points to another service, `claude-anthropic.json` points it
 ## Run it
 
 1. `.\start.ps1` (Windows) or `./Start.command` (Mac) opens the research build of T3 Code. Its data is in `.t3-dev`, separate from your everyday T3 Code. After the code in `t3code` changes, run `.\start.ps1 -Build` on Windows, or repeat the build command above on a Mac. Changes in `workflows` are picked up right away.
-2. Settings > Threads > Auto route: set the order of the models. The first model is used until its quota runs out, then the next one continues the same thread.
+2. Sign in to two or more agents in Settings > Providers. Research uses all of them: when one runs out of quota, the next one continues the same thread. The order is Claude, Codex, Gemini, after your default model; to choose your own, use Settings > Threads > Auto route. With only one agent, it reviews its own work and research waits for its quota.
 3. The web page opens by itself when the app is ready. To open it again, run `.\open.ps1` on Windows or `./Start.command` on a Mac. The first page is **Research**; the usual T3 Code is under **Code** at the bottom left. Enter the research folder, then click **Start research**. On Windows you can also use the terminal: `.\research.ps1 'D:\my-study'`. The folder needs at least a research plan (`.docx`, `.pdf`, `.md`, `.txt`, or `.tex`).
 
 You are asked to approve at three points: the design, after the pilot, and the paper draft. Add `-NoApprovals` to `research.ps1` to skip them.

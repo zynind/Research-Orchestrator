@@ -265,6 +265,7 @@ export type ProjectionLimitRecoveryCandidate = Pick<
   | "updatedAt"
   | "limitRecovery"
   | "snoozedUntil"
+  | "workflowRun"
 > & {
   /** Set when the latest run is a continuation the provider refused with no later reset. */
   readonly refusedContinuationOfRunId?: RunId;
@@ -7295,6 +7296,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             id: thread.id,
             providerInstanceId: thread.providerInstanceId,
             status: "failed",
+            ...(thread.workflowRun === undefined ? {} : { workflowRun: thread.workflowRun }),
             lastErrorClass: summary.lastErrorClass,
             usageLimitResetAt:
               refusedSource !== null

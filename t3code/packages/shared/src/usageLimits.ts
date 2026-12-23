@@ -8,6 +8,7 @@ import {
   type ProviderInstanceId,
   type ProviderConsumeResetCreditInput,
   type ServerProviderSlashCommand,
+  DEFAULT_MODEL_BY_PROVIDER,
   isProviderAvailable,
   PROVIDER_DISPLAY_NAMES,
   type ServerProvider,
@@ -191,6 +192,77 @@ export function autoRouteChain(
     if (selection && !chain.some((entry) => isSameModel(entry, selection))) chain.push(selection);
   }
   return chain;
+}
+
+/** The subscriptions a workflow's agents share, in the order they are used. */
+const WORKFLOW_DRIVERS = ["claudeAgent", "codex", "antigravity"];
+
+/** The model a workflow uses of `provider`: its default, but Gemini where others share the account. */
+function workflowModel(provider: ServerProvider): string | undefined {
+  const models = provider.models.filter((model) => !model.isCustom);
+  const usable =
+    provider.driver === "antigravity" && models.some(({ slug }) => slug.startsWith("gemini-"))
+      ? models.filter(({ slug }) => slug.startsWith("gemini-"))
+      : models;
+  return (
+    (usable.find((model) => model.isDefault) ?? usable[0])?.slug ??
+    DEFAULT_MODEL_BY_PROVIDER[provider.driver]
+  );
+}
+
+/**
+ * The settings a workflow's agents run with. Until the person picks an auto-route order, that is
+ * their default model and then every signed-in subscription, so that work moves on when one runs
+ * out and another provider can review it. Ordinary threads keep the settings as they are.
+ */
+export function withWorkflowRoute<
+  S extends Pick<ServerSettings, "defaultModelSelection" | "autoRoutePool">,
+>(settings: S, providers: readonly ServerProvider[]): S {
+  const signedIn = WORKFLOW_DRIVERS.flatMap((driver) =>
+    providers.filter(
+      (provider) =>
+        provider.driver === driver &&
+        provider.enabled &&
+        provider.installed &&
+        // Antigravity is "unknown" until it is connected, and would fail the step it is given.
+        provider.auth.status === "authenticated" &&
+        isProviderAvailable(provider),
+    ),
+  ).flatMap((provider): ModelSelection[] => {
+    const model = workflowModel(provider);
+    return model === undefined ? [] : [{ instanceId: provider.instanceId, model }];
+  });
+  const defaultModelSelection =
+    settings.defaultModelSelection ?? settings.autoRoutePool[0] ?? signedIn[0] ?? null;
+  return {
+    ...settings,
+    defaultModelSelection,
+    autoRoutePool:
+      settings.autoRoutePool.length > 0
+        ? settings.autoRoutePool
+        : signedIn.filter(({ instanceId }) => instanceId !== defaultModelSelection?.instanceId),
+  };
+}
+
+/**
+ * The model that reviews work done on `author`: one from another provider. `turn` counts the
+ * reviews so far, so that the other providers take turns.
+ */
+export function pickReviewer(
+  input: Parameters<typeof pickRoute>[0] & {
+    readonly author: ModelSelection["instanceId"];
+    readonly turn: number;
+  },
+): ModelSelection | null {
+  const others = [...new Set(input.chain.map(({ instanceId }) => instanceId))].flatMap(
+    (instanceId) => {
+      if (instanceId === input.author) return [];
+      const chain = input.chain.filter((selection) => selection.instanceId === instanceId);
+      const usable = pickRoute({ ...input, chain });
+      return usable === null ? [] : [usable];
+    },
+  );
+  return others[input.turn % others.length] ?? null;
 }
 
 /** The first model of `chain` that can take work and is not in `blocked`. */

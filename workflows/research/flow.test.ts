@@ -29,6 +29,7 @@ Object.assign(globalThis, {
       Effect.sync(() => {
         once(name);
         world.briefs[name] = options.brief;
+        if (options.reviewOf) world.turns.push(options.reviewTurn);
         const value = world.agent(name, options.brief);
         Schema.decodeUnknownSync(options.returns)(value);
         return { thread: options.thread ?? { threadId: name }, value };
@@ -72,7 +73,7 @@ if(process.argv[2]==="broken"&&!fs.existsSync("fixed"))throw new Error("bug");
 fs.writeFileSync(d+"/metrics.json",'{"acc":0.5}');`,
   );
   world = {
-    dir, names: new Set(), briefs: {}, asked: {},
+    dir, names: new Set(), briefs: {}, asked: {}, turns: [],
     answers: { "approve-design/1": ["Approve"], "approve-main": ["Run"], "approve-paper/1": ["Approve"], ...options.answers },
     agent: (name: string) => {
       const given = options.agents?.[name] ?? options.analyses?.[name];
@@ -111,9 +112,15 @@ fs.writeFileSync(d+"/metrics.json",'{"acc":0.5}');`,
 }
 
 test("a study runs from its plan to a compiled paper", async () => {
-  const { result, starts, asked, dir } = await play({});
+  const { result, starts, asked, dir, names, turns } = await play({});
   assert.ok(existsSync(result.pdf), String(result));
   assert.deepEqual([starts("p"), starts("m")], [1, 1]);
+  assert.deepEqual(
+    [...names].filter((name) => /^implement\/\w+(\/review\/1)?$/.test(name)),
+    ["data", "methods", "pipeline"].flatMap((part) => [`implement/${part}`, `implement/${part}/review/1`]),
+    "each part is reviewed before the next one starts",
+  );
+  assert.deepEqual(turns, turns.map((_, index) => index), "reviewers take turns");
   assert.deepEqual(Object.keys(asked), ["approve-design/1", "approve-main", "approve-paper/1"]);
   assert.match(asked["approve-design/1"].data.body, /`m`: m/);
   assert.match(readFileSync(join(dir, "paper/numbers.tex"), "utf8"), /resAcc.*0\.50/);
@@ -175,7 +182,7 @@ test("missing inputs, revisions, open review issues and stopping are handled", a
   assert.match(asked["approve-design/1"].data.body, /Leak/);
   assert.match(briefs["design/revise/1"], /Fewer seeds/);
   assert.match(String(result), /stopped: Not now/);
-  assert.ok(!names.has("implement"));
+  assert.ok(![...names].some((name) => name.startsWith("implement")));
 });
 
 test("what the person repairs by hand is checked again", async () => {

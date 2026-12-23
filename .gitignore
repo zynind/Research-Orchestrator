@@ -10,3 +10,4 @@
 /t3code/.repos/
 # Zip packages made by package.ts
 /release/
+.DS_Store

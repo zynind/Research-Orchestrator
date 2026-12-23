@@ -6,7 +6,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { autoRouteChain, pickRoute } from "@t3tools/shared/usageLimits";
+import { autoRouteChain, pickRoute, withWorkflowRoute } from "@t3tools/shared/usageLimits";
 import { routineSpan } from "@t3tools/shared/observability";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -84,12 +84,19 @@ const makeSweep = Effect.gen(function* () {
   ) {
     const thread = yield* projections.getThread(threadId);
     const project = Option.getOrUndefined(yield* projects.getById(thread.projectId));
-    const effective = resolveProjectSettings(
+    const resolved = resolveProjectSettings(
       yield* settings.getSettings,
       thread.projectId,
       project,
     ).settings;
-    if (!isAutoRouted(effective, thread.modelSelection)) return;
+    const effective =
+      thread.workflowRun === undefined
+        ? resolved
+        : withWorkflowRoute(resolved, yield* providers.getProviders);
+    if (!isAutoRouted(effective, thread.modelSelection)) {
+      held.delete(threadId);
+      return;
+    }
     const recovery = thread.limitRecovery;
     // Stop on a limited thread leaves an unarmed recovery: the user wants it to stay stopped.
     if (recovery?.runId === runId && !recovery.autoResume && recovery.requestId !== undefined)
@@ -152,11 +159,6 @@ const makeSweep = Effect.gen(function* () {
     if (yield* due.isIdle(nowMs)) return;
     const readVersion = yield* due.version;
     const { autoRoutePool } = yield* settings.getSettings;
-    if (autoRoutePool.length === 0) {
-      held.clear();
-      yield* due.record(readVersion, Infinity, nowMs);
-      return;
-    }
     const limited = (yield* projections.getLimitRecoveryCandidates({
       now,
       autoResume: false,
@@ -164,6 +166,8 @@ const makeSweep = Effect.gen(function* () {
       activeLimitsOnly: true,
     })).filter(
       (thread) =>
+        // Without a pool only a workflow's threads have somewhere to go.
+        (autoRoutePool.length > 0 || thread.workflowRun !== undefined) &&
         thread.archivedAt === null &&
         thread.settledOverride !== "settled" &&
         thread.latestRunCompletedAt != null &&

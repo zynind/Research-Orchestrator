@@ -8,7 +8,7 @@ import {
 } from "@t3tools/client-runtime/state/projects";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { autoRouteChain } from "@t3tools/shared/usageLimits";
+import { autoRouteChain, withWorkflowRoute } from "@t3tools/shared/usageLimits";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 import { FolderOpenIcon } from "lucide-react";
@@ -66,8 +66,10 @@ export function NewResearch({
   const id = useId();
   const projects = useProjects().filter((project) => project.environmentId === environmentId);
   const settings = useEnvironmentSettings(environmentId);
-  const chain = autoRouteChain(settings);
   const providers = useEnvironmentProvidersIgnoringCheckedAt().get(environmentId) ?? [];
+  const route = withWorkflowRoute(settings, providers);
+  const chain = autoRouteChain(route);
+  const onlyProvider = new Set(chain.map(({ instanceId }) => instanceId)).size < 2;
   const hasColab = settings.mcpServers[COLAB_MCP]?.enabled === true;
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
   const createProject = useAtomCommand(projectEnvironment.create, { reportFailure: false });
@@ -306,14 +308,25 @@ export function NewResearch({
       <Row label={gt`Models`}>
         <div className="flex min-w-0 items-center gap-3 text-sm">
           <span className="min-w-0 break-words">
-            {chain.length === 0
-              ? gt`Default model`
-              : chain.map((entry) => modelLabel(entry, providers)).join(" → ")}
+            {chain.length > 0
+              ? chain.map((entry) => modelLabel(entry, providers)).join(" → ")
+              : route.defaultModelSelection !== null
+                ? modelLabel(route.defaultModelSelection, providers)
+                : gt`No agent is signed in`}
           </span>
           <Link to="/settings/threads" className="shrink-0 underline underline-offset-2">
             <T>Change</T>
           </Link>
         </div>
+        {onlyProvider ? (
+          <p role="status" className="mt-1.5 text-sm text-warning-foreground">
+            <T>
+              Sign in to a second agent, such as Claude Code, Codex, or Antigravity, in Settings
+              &gt; Providers. With only one, the same provider reviews its own work, and research
+              waits when its quota runs out.
+            </T>
+          </p>
+        ) : null}
       </Row>
       {error === null ? null : (
         <p role="alert" className="text-sm text-destructive">
@@ -323,7 +336,9 @@ export function NewResearch({
       <Button
         type="submit"
         className="self-start"
-        disabled={busy || needsColab || folder.trim() === ""}
+        disabled={
+          busy || needsColab || folder.trim() === "" || route.defaultModelSelection === null
+        }
       >
         {busy ? <T>Starting…</T> : <T>Start research</T>}
       </Button>

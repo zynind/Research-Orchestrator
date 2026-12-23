@@ -88,6 +88,42 @@ const reviewTask = (what: string, checks: ReadonlyArray<string>) =>
     'Change no project file. An issue is "blocking" only when it would make a result wrong, unfair, or impossible to reproduce, or when a claim lacks evidence. Name the file and line as evidence. Approve when nothing is blocking.',
   ].join("\n\n");
 
+/** The parts of the implementation, in the order they are built and reviewed. */
+const PARTS = [
+  {
+    key: "data",
+    stage: "the data and preprocessing",
+    task: "Part 1 of 3, the data: the environment, data loading, the splits, preprocessing, and tests for them. Do not write the later parts yet. If the study needs no data, say so in your summary.",
+    checks: [
+      "Splits, preprocessing, and vocabulary or threshold fitting do not leak validation or test data.",
+      "The data is what .research/plan.md describes: check columns, labels, counts, and duplicates across splits.",
+      "The tests pass.",
+    ],
+  },
+  {
+    key: "methods",
+    stage: "the models and methods",
+    task: "Part 2 of 3, the methods: the models, baselines, and every condition in .research/plan.md, with tests. Do not write the training and evaluation pipeline yet.",
+    checks: [
+      "Each model and method matches .research/plan.md and the paper it comes from; open that paper to compare.",
+      "The conditions differ only in what the plan compares.",
+      "The tests pass.",
+    ],
+  },
+  {
+    key: "pipeline",
+    stage: "the training and evaluation pipeline",
+    task: "Part 3 of 3, the pipeline: training, evaluation, metrics, checkpoints, and the exact commands of the experiments, with tests for the metrics. Before you submit, run the tests and one tiny end-to-end run on a small sample into a temporary RESEARCH_RUN_DIR, then remove that folder.",
+    checks: [
+      "No validation or test data leaks into training, model selection, or thresholds anywhere in the finished code.",
+      "The code does what .research/plan.md says for every condition, and every experiment command exists.",
+      "Metrics are computed correctly; recompute one by hand on a small sample.",
+      "Seeds, checkpoints, and resuming work, and metrics.json is written last.",
+      "The tests pass.",
+    ],
+  },
+] as const;
+
 // ---------------------------------------------------------------- what a person reads before deciding
 
 const part = (heading: string, lines: ReadonlyArray<string>) =>
@@ -124,7 +160,7 @@ workflow(
   "research",
   {
     // Raise it when a question's choices change: a run already waiting would refuse every answer.
-    version: 4,
+    version: 5,
     payload: Schema.Struct({
       /** Absolute path of the project folder. It holds at least the research plan. */
       project: Schema.String,
@@ -165,6 +201,8 @@ workflow(
 
     /** What the last review still found blocking when its fixes ran out. */
     let unsettled: ReadonlyArray<string> = [];
+    /** Counts the reviews, so that the other providers take turns. */
+    let reviews = 0;
 
     /** Has another provider's model review `thread`'s work and its author fix what blocks. */
     const reviewed = Effect.fn(function* (
@@ -183,6 +221,7 @@ workflow(
           ...options,
           title: `Review: ${stage} (${round})`,
           reviewOf: thread,
+          reviewTurn: reviews++,
           brief: brief(reviewTask(what, checks)),
           returns: Review,
         });
@@ -204,7 +243,7 @@ workflow(
         const fixed = yield* agent(`${key}/fix/${round}`, {
           thread,
           timeout: options.timeout,
-          brief: `A reviewer using another model found blocking issues in your work. Fix each one, or explain in your summary why it is not an issue. Submit your complete updated result.\n\n${JSON.stringify(blocking, null, 2)}`,
+          brief: `A reviewer found blocking issues in your work. Fix each one, or explain in your summary why it is not an issue. Submit your complete updated result.\n\n${JSON.stringify(blocking, null, 2)}`,
           returns,
         });
         latest = fixed.value;
@@ -417,26 +456,29 @@ workflow(
       yield* remember(`design/revise/${round}`, `Experiment design, revision ${round}`, plan);
     }
 
-    // 3. Implement.
-    const code = yield* agent("implement", {
-      ...options,
-      title: "Research: implementation",
-      brief: brief(
-        "Implement the experiments in .research/plan.md: environment, data loading, preprocessing, models, training, evaluation, and tests for the splits and metrics. Reuse code that is already in this folder. Pin the dependency versions.",
-        `Make exactly these commands work:\n${JSON.stringify(plan.experiments, null, 2)}`,
-        RULES,
-        `${COMPUTE[compute.kind]} Before you submit, run the tests and one tiny end-to-end run on a small sample into a temporary RESEARCH_RUN_DIR, then remove that folder.`,
-      ),
-      returns: Work,
-    });
-    yield* remember("implement", "Implementation", code.value);
-    yield* reviewed("implement", "the implementation", code.thread, "the experiment code", [
-      "Splits, preprocessing, and vocabulary or threshold fitting do not leak validation or test data.",
-      "The code does what .research/plan.md says for every condition.",
-      "Metrics are computed correctly; recompute one by hand on a small sample.",
-      "Seeds, checkpoints, and resuming work, and metrics.json is written last.",
-      "The tests pass.",
-    ]);
+    // 3. Implement, one part at a time, each reviewed before the next builds on it.
+    let coder: any;
+    for (const { key, stage, task, checks } of PARTS) {
+      const built = yield* agent(`implement/${key}`, {
+        ...(coder === undefined
+          ? { ...options, title: "Research: implementation" }
+          : { thread: coder, timeout: options.timeout }),
+        brief:
+          coder === undefined
+            ? brief(
+                "You will implement the experiments in .research/plan.md in three parts: the data, the methods, and the pipeline. Another agent reviews each part before you start the next. Reuse code that is already in this folder. Pin the dependency versions.",
+                `In the end exactly these commands must work:\n${JSON.stringify(plan.experiments, null, 2)}`,
+                RULES,
+                COMPUTE[compute.kind],
+                task,
+              )
+            : task,
+        returns: Work,
+      });
+      coder = built.thread;
+      yield* remember(`implement/${key}`, `Implementation: ${stage}`, built.value);
+      yield* reviewed(`implement/${key}`, stage, coder, `${stage} code`, checks);
+    }
 
     // 4. Pilot, then main experiments, then as many more as the evidence calls for.
     const { thread: analyst } = yield* agent("analyst", {
@@ -486,7 +528,7 @@ ${RULES}`,
     yield* executeAll(
       "pilot",
       plan.experiments.filter((experiment) => experiment.phase === "pilot"),
-      code.thread,
+      coder,
     );
     /** A person's answer to the analyst's question, for its next look at the results. */
     const answered = (question: string, reason: string) =>
@@ -540,7 +582,7 @@ ${RULES}`,
           ...latest.experiments,
           ...plan.experiments.filter((experiment) => experiment.phase === "main"),
         ],
-        code.thread,
+        coder,
       );
       // Only experiments use up rounds; a question to the person does not.
       let left = maxRounds;
@@ -581,7 +623,7 @@ ${RULES}`,
           if (answer.reason) note = `\n\nThe person's note: ${answer.reason}`;
         }
         if (latest.experiments.length === 0) break;
-        yield* executeAll(`extra/${round}`, latest.experiments, code.thread);
+        yield* executeAll(`extra/${round}`, latest.experiments, coder);
         left--;
       }
     }

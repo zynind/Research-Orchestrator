@@ -15,8 +15,9 @@ import {
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   autoRouteChain,
-  pickRoute,
+  pickReviewer,
   resolveNewThreadModelSelection,
+  withWorkflowRoute,
 } from "@t3tools/shared/usageLimits";
 import * as Digest from "effect/crypto/Digest";
 import * as Clock from "effect/Clock";
@@ -159,7 +160,10 @@ const make = Effect.gen(function* () {
     const current = yield* settings.getSettings.pipe(
       Effect.mapError(failed("Could not read settings")),
     );
-    return resolveProjectSettings(current, projectId, project.value).settings;
+    return withWorkflowRoute(
+      resolveProjectSettings(current, projectId, project.value).settings,
+      yield* providers.getProviders,
+    );
   });
 
   const projectIdOf = Effect.fn("WorkflowAgentThreads.projectIdOf")(function* (project: string) {
@@ -178,6 +182,7 @@ const make = Effect.gen(function* () {
   /** An auto-route model from another provider than the reviewed thread's, if one can work now. */
   const reviewerFor = Effect.fn("WorkflowAgentThreads.reviewerFor")(function* (
     reviewed: string,
+    turn: number,
     defaults: Effect.Success<ReturnType<typeof projectDefaults>>,
     projectId: ProjectId,
   ) {
@@ -185,10 +190,10 @@ const make = Effect.gen(function* () {
       .getThreadShell(ThreadId.make(reviewed))
       .pipe(Effect.mapError(failed("Could not read the thread to review")));
     if (shell === null) return null;
-    return pickRoute({
-      chain: autoRouteChain(defaults).filter(
-        (selection) => selection.instanceId !== shell.modelSelection.instanceId,
-      ),
+    return pickReviewer({
+      chain: autoRouteChain(defaults),
+      author: shell.modelSelection.instanceId,
+      turn,
       providers: yield* providers.getProviders,
       settings: defaults,
       projectId,
@@ -277,7 +282,7 @@ const make = Effect.gen(function* () {
       const defaults = yield* projectDefaults(projectId);
       const reviewer =
         input.model === undefined && input.reviewOf !== undefined
-          ? yield* reviewerFor(input.reviewOf, defaults, projectId)
+          ? yield* reviewerFor(input.reviewOf, input.reviewTurn ?? 0, defaults, projectId)
           : null;
       const modelSelection: ModelSelection | undefined =
         reviewer ??

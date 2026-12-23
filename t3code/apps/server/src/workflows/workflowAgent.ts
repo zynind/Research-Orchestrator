@@ -50,6 +50,8 @@ export interface AgentOptions<A, I> extends AgentLaunch {
    * provider than that thread's, when one has usage left. Only without a `model`.
    */
   readonly reviewOf?: AgentThread;
+  /** How many reviews came before this one, so that the other providers take turns. */
+  readonly reviewTurn?: number;
   readonly project?: string;
   readonly environment?: string;
   readonly thread?: AgentThread;
@@ -78,6 +80,7 @@ const AGENT_OPTIONS = [
   "returns",
   "model",
   "reviewOf",
+  "reviewTurn",
   "project",
   "environment",
   "thread",
@@ -96,6 +99,7 @@ const NEW_THREAD_OPTIONS = [
   "environment",
   "model",
   "reviewOf",
+  "reviewTurn",
   "title",
   "workspace",
   "runtimeMode",
@@ -260,6 +264,7 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
         outputSchema,
         model: options.model,
         reviewOf: options.reviewOf?.threadId,
+        reviewTurn: options.reviewTurn,
         project: options.project,
         environment: thread === undefined ? options.environment : thread.environment,
         thread: thread?.threadId,

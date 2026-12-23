@@ -28,7 +28,14 @@ function useAgentLabel() {
       paper: gt`Paper`,
       run: gt`Experiment ${{ id: second ?? "" }}`,
     };
-    const name = names[first] ?? role;
+    const parts: Record<string, string> = {
+      data: gt`Data and preprocessing`,
+      methods: gt`Models and methods`,
+      pipeline: gt`Training and evaluation`,
+    };
+    // One agent writes all the parts; each has its own reviewer.
+    const name =
+      (review && first === "implement" ? parts[second ?? ""] : undefined) ?? names[first] ?? role;
     return review ? gt`Review: ${{ work: name }}` : name;
   };
 }

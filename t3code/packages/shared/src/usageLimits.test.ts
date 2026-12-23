@@ -23,6 +23,9 @@ import {
   usageLimitDisplayPercent,
   resolveNewThreadModelSelection,
   unshownFailedHubAccounts,
+  autoRouteChain,
+  pickReviewer,
+  withWorkflowRoute,
 } from "./usageLimits.ts";
 
 const now = Date.parse("2026-09-03T12:00:00.000Z");
@@ -52,6 +55,79 @@ function provider(overrides: Partial<ServerProvider>): ServerProvider {
     ...overrides,
   };
 }
+
+describe("workflow route", () => {
+  const signedIn = (driver: string, models: ReadonlyArray<string> = []) =>
+    provider({
+      instanceId: ProviderInstanceId.make(driver),
+      driver: ProviderDriverKind.make(driver),
+      models: models.map((slug, index) => ({
+        slug,
+        name: slug,
+        isCustom: false,
+        isDefault: index === 0,
+        capabilities: null,
+      })),
+    });
+  const claude = signedIn("claudeAgent", ["opus-test"]);
+  const codex = signedIn("codex", ["gpt-test"]);
+  const gemini = signedIn("antigravity", ["claude-in-antigravity", "gemini-test"]);
+  const all = [gemini, codex, claude];
+  const unset: Parameters<typeof autoRouteChain>[0] = {
+    defaultModelSelection: null,
+    autoRoutePool: [],
+  };
+  const names = (settings: Parameters<typeof autoRouteChain>[0]) =>
+    autoRouteChain(settings).map(({ model }) => model);
+
+  it("uses every signed-in subscription until an order is chosen", () => {
+    const route = withWorkflowRoute(unset, all);
+    expect(route.defaultModelSelection?.model).toBe("opus-test");
+    expect(names(route)).toEqual(["opus-test", "gpt-test", "gemini-test"]);
+    const signedOut = { ...codex, auth: { status: "unauthenticated" as const } };
+    const unchecked = { ...gemini, auth: { status: "unknown" as const } };
+    expect(names(withWorkflowRoute(unset, [claude, signedOut, gemini]))).toEqual([
+      "opus-test",
+      "gemini-test",
+    ]);
+    expect(names(withWorkflowRoute(unset, [claude, codex, unchecked]))).toEqual([
+      "opus-test",
+      "gpt-test",
+    ]);
+  });
+
+  it("keeps the default model and the order a person chose", () => {
+    const mine = { instanceId: codex.instanceId, model: "gpt-mine" };
+    expect(names(withWorkflowRoute({ ...unset, defaultModelSelection: mine }, all))).toEqual([
+      "gpt-mine",
+      "opus-test",
+      "gemini-test",
+    ]);
+    expect(
+      names(withWorkflowRoute({ defaultModelSelection: null, autoRoutePool: [mine] }, all)),
+    ).toEqual(["gpt-mine"]);
+  });
+
+  it("lets the other providers take turns as reviewers, skipping one without usage", () => {
+    const chain = autoRouteChain(withWorkflowRoute(unset, all));
+    const now = Date.parse("2026-09-03T12:00:00.000Z");
+    const review = (turn: number, providers = all) =>
+      pickReviewer({ chain, providers, now, author: claude.instanceId, turn })?.model;
+    expect([0, 1, 2].map((turn) => review(turn))).toEqual(["gpt-test", "gemini-test", "gpt-test"]);
+    const spent = provider({
+      ...codex,
+      usageLimits: {
+        checkedAt: "2026-09-03T11:00:00.000Z",
+        windows: [{ ...window, usedPercent: 100, resetsAt: "2026-09-03T15:00:00.000Z" }],
+      },
+    });
+    expect([0, 1].map((turn) => review(turn, [claude, spent, gemini]))).toEqual([
+      "gemini-test",
+      "gemini-test",
+    ]);
+    expect(review(0, [claude])).toBeUndefined();
+  });
+});
 
 describe("new thread model fallback", () => {
   const selection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6.1-sol" };

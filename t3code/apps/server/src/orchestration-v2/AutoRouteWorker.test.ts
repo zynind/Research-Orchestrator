@@ -5,6 +5,7 @@ import {
   MessageId,
   type ModelSelection,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2WorkflowOrigin,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -74,6 +75,7 @@ const limitedThread = (
       Effect.Success<ReturnType<Orchestrator.OrchestratorV2["Service"]["getThreadProjection"]>>
     >;
   }) => Effect.Effect<void, never, Scope>,
+  workflowRun?: OrchestrationV2WorkflowOrigin,
 ) =>
   Effect.gen(function* () {
     const cwd = yield* checkpointWorkspace("auto-route");
@@ -160,6 +162,7 @@ const limitedThread = (
         worktreePath: cwd,
         createdBy: "user",
         creationSource: "web",
+        ...(workflowRun === undefined ? {} : { workflowRun }),
       });
       const running = yield* watch(
         (event) => event.type === "provider-turn.updated" && event.payload.status === "running",
@@ -282,6 +285,25 @@ describe("auto route", () => {
         yield* t.sweep;
         assert.equal(t.turns.length, 1);
       }),
+    ),
+  );
+
+  it.effect("moves a workflow's thread to another signed-in provider without a pool", () =>
+    limitedThread(
+      [],
+      (t) =>
+        Effect.gen(function* () {
+          yield* t.refuse(0);
+          yield* t.sweep;
+          assert.equal(t.turns.length, 2);
+          assert.equal(t.turns[1]!.turn.providerThread.providerInstanceId, codex.instanceId);
+        }),
+      {
+        environmentId: EnvironmentId.make("environment:auto-route"),
+        runId: "run",
+        workflow: "research",
+        step: "implement/data",
+      },
     ),
   );
 
