@@ -21,13 +21,27 @@ Setiap tahap kerja ditinjau oleh model dari penyedia lain jika tersedia.
 | `workflows/research.ts` | Koordinator: urutan tahap, tugas agen, dan titik persetujuan |
 | `workflows/research/` | Memori, eksperimen, pemeriksaan angka dan rujukan, serta tesnya |
 | `t3code/` | T3 Code (commit `8e08b98a`) dengan halaman Research dan auto route |
-| `*.ps1` | Skrip untuk menjalankan aplikasi dan riset |
+| `Mulai.command`, `Mulai.bat` | Klik dua kali untuk membuka aplikasi di Mac atau Windows |
+| `bungkus.ts` | Membuat zip siap pakai untuk dibagikan |
+| `*.ps1` | Skrip PowerShell untuk pengembangan di Windows |
 
 Folder `.repos` milik T3 Code tidak disertakan karena hanya berisi salinan kode rujukan.
 
-## Memasang
+## Membagikan ke orang lain
 
-Diperlukan Windows, Git, Node.js 24 atau lebih baru, [pnpm](https://pnpm.io), [uv](https://docs.astral.sh/uv/), dan [Tectonic](https://tectonic-typesetting.github.io). Pasang dan masuk ke sedikitnya satu CLI agen: Claude Code, Codex, atau Antigravity.
+```
+node bungkus.ts
+```
+
+Perintah ini membuat `bungkusan/Research-Orchestrator-mac-arm64.zip` dan `Research-Orchestrator-win-x64.zip`, berisi aplikasi, Node, uv, dan Tectonic. Untuk Mac Intel: `node bungkus.ts mac-x64`. Paket Mac hanya bisa dibuat di Mac. Susun ulang aplikasinya lebih dahulu jika kode di `t3code` berubah.
+
+Penerima mengekstrak zip lalu mengklik dua kali `Mulai.command` (Mac) atau `Mulai.bat` (Windows). Penerima tetap perlu memasang satu CLI agen dan masuk dengan akunnya sendiri. Petunjuknya ada di `BACA-DULU.txt`.
+
+Bagikan zip dari `bungkusan/`, bukan folder repo ini: `.t3-dev` di repo berisi kredensial Anda. Data paket tersimpan di `~/.research-orchestrator`, di luar folder paket.
+
+## Memasang dari kode
+
+Diperlukan Mac atau Windows, Git, Node.js 24 atau lebih baru, [pnpm](https://pnpm.io), [uv](https://docs.astral.sh/uv/), dan [Tectonic](https://tectonic-typesetting.github.io). Pasang dan masuk ke sedikitnya satu CLI agen: Claude Code, Codex, atau Antigravity.
 
 ```powershell
 git config --global core.longpaths true
@@ -36,6 +50,16 @@ cd Research-Orchestrator\t3code
 pnpm install
 cd ..
 .\jalankan.ps1
+```
+
+Di Mac, setelah `git clone`:
+
+```sh
+cd Research-Orchestrator/t3code
+pnpm install
+pnpm exec vp run --filter '@t3tools/web' --filter t3 build
+cd ..
+./Mulai.command
 ```
 
 Penyusunan pertama memakan waktu sekitar satu menit.
@@ -99,7 +123,7 @@ node --test workflows/research/lib.test.ts workflows/research/flow.test.ts
 
 `flow.test.ts` menjalankan seluruh alur dengan agen tiruan, tanpa memakai kuota.
 
-Yang belum diuji dengan layanan aslinya: eksperimen di Colab dan RunPod, pencarian Undermind, serta perpindahan model saat kuota benar-benar habis. Aplikasi seluler T3 Code belum memiliki halaman riset.
+Yang belum diuji dengan layanan aslinya: eksperimen di Colab dan RunPod, pencarian Undermind, serta perpindahan model saat kuota benar-benar habis. Paket Windows buatan `bungkus.ts` juga belum dicoba di Windows. Aplikasi seluler T3 Code belum memiliki halaman riset.
 
 ## Lisensi
 

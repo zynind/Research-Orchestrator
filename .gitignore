@@ -8,3 +8,5 @@
 .research/
 # Salinan kode rujukan T3 Code
 /t3code/.repos/
+# Paket zip buatan bungkus.ts
+/bungkusan/
