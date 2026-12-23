@@ -209,7 +209,7 @@ describe("stageAtWork", () => {
 
 describe("folderKey", () => {
   it("treats spellings of one Windows folder alike and leaves POSIX paths as they are", () => {
-    expect(folderKey("D:/Riset/A")).toBe(folderKey("d:\\riset\\a"));
+    expect(folderKey("D:/Study/A")).toBe(folderKey("d:\\study\\a"));
     expect(folderKey("/home/A")).toBe("/home/A");
   });
 });

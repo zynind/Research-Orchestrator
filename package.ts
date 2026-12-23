@@ -1,5 +1,5 @@
-// Membuat zip siap pakai di bungkusan/: node bungkus.ts [mac-arm64] [mac-x64] [win-x64]
-// Aplikasi harus sudah disusun. Data, kredensial, dan hasil riset tidak pernah ikut.
+// Makes ready-to-use zips in release/: node package.ts [mac-arm64] [mac-x64] [win-x64]
+// Build the app first. Data, credentials, and research results are never included.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -18,8 +18,8 @@ import { resolveCatalogDependencies } from "./t3code/scripts/lib/resolve-catalog
 const root = import.meta.dirname;
 const t3 = join(root, "t3code");
 const dist = join(t3, "apps/server/dist");
-const out = join(root, "bungkusan");
-const cache = join(out, ".unduhan");
+const out = join(root, "release");
+const cache = join(out, ".downloads");
 const YAML = createRequire(join(t3, "apps/server/package.json"))("yaml");
 const json = (path: string) => JSON.parse(readFileSync(path, "utf8"));
 
@@ -50,7 +50,7 @@ const run = (command: string, args: string[], cwd: string) =>
   new Promise<void>((done, fail) => {
     const child = spawn(command, args, { cwd, stdio: ["ignore", "ignore", "inherit"], shell: process.platform === "win32" });
     child.on("error", fail);
-    child.on("exit", (code) => (code === 0 ? done() : fail(new Error(`${command} ${args[0]} gagal (${code}).`))));
+    child.on("exit", (code) => (code === 0 ? done() : fail(new Error(`${command} ${args[0]} failed (${code}).`))));
   });
 
 const get = async (url: string) => {
@@ -59,20 +59,20 @@ const get = async (url: string) => {
   return Buffer.from(await response.arrayBuffer());
 };
 
-/** Mengunduh sekali, mencocokkan SHA-256, lalu membuka arsipnya di `into`. */
+/** Downloads once, checks the SHA-256, then unpacks the archive into `into`. */
 async function unpack(url: string, sha: string, into: string) {
   const file = join(cache, basename(url));
   const valid = () => createHash("sha256").update(readFileSync(file)).digest("hex") === sha;
   if (!existsSync(file) || !valid()) {
     writeFileSync(file, await get(url));
-    if (!valid()) throw new Error(`SHA-256 ${basename(url)} tidak cocok.`);
+    if (!valid()) throw new Error(`The SHA-256 of ${basename(url)} does not match.`);
   }
   mkdirSync(into, { recursive: true });
-  // tar bawaan macOS dan Windows juga membuka zip.
+  // The tar that ships with macOS and Windows also opens zips.
   await run("tar", ["-xf", file, "-C", into], into);
 }
 
-/** Paket yang tidak ikut tergabung dalam bundel, dengan berkas biner untuk sistem tujuan. */
+/** The packages left out of the bundle, with their binaries for the target system. */
 async function installExternals(into: string, { platform, arch }: (typeof TARGETS)[Target]) {
   const workspace = YAML.parse(readFileSync(join(t3, "pnpm-workspace.yaml"), "utf8"));
   const all = resolveCatalogDependencies(
@@ -83,7 +83,7 @@ async function installExternals(into: string, { platform, arch }: (typeof TARGET
     ...resolveFffNativeDependencies(platform, arch, String(all["@ff-labs/fff-node"])),
   };
   const patchedDependencies = createStagePatchedDependencies(workspace.patchedDependencies, dependencies);
-  writeFileSync(join(into, "package.json"), JSON.stringify({ name: "riset", private: true, type: "module", dependencies }));
+  writeFileSync(join(into, "package.json"), JSON.stringify({ name: "research", private: true, type: "module", dependencies }));
   writeFileSync(
     join(into, "pnpm-workspace.yaml"),
     YAML.stringify({
@@ -95,13 +95,13 @@ async function installExternals(into: string, { platform, arch }: (typeof TARGET
     }),
   );
   cpSync(join(t3, "patches"), join(into, "patches"), { recursive: true });
-  // Skrip pemasangan akan menyusun untuk komputer ini, bukan untuk sistem tujuan; semua paket membawa biner jadi.
+  // Install scripts would build for this computer, not the target; every package ships prebuilt binaries.
   await run("npx", ["--yes", PNPM, "install", "--prod", "--ignore-scripts"], into);
 
   const modules = join(into, "node_modules");
   const os = platform === "mac" ? "darwin" : "win32";
   const keepOnly = (dir: string, name: string) => {
-    if (!existsSync(join(dir, name))) throw new Error(`${dir} tidak punya biner untuk ${name}.`);
+    if (!existsSync(join(dir, name))) throw new Error(`${dir} has no binary for ${name}.`);
     for (const entry of readdirSync(dir)) if (entry !== name) rmSync(join(dir, entry), { recursive: true });
   };
   keepOnly(join(modules, "node-pty/prebuilds"), `${os}-${arch}`);
@@ -118,20 +118,20 @@ async function installExternals(into: string, { platform, arch }: (typeof TARGET
 async function pack(target: Target) {
   const spec = TARGETS[target];
   const exe = spec.platform === "win" ? ".exe" : "";
-  const work = mkdtempSync(join(tmpdir(), "bungkus-"));
+  const work = mkdtempSync(join(tmpdir(), "package-"));
   try {
     const stage = join(work, "Research-Orchestrator");
-    const app = join(stage, "aplikasi");
-    const tools = join(stage, "alat");
+    const app = join(stage, "app");
+    const tools = join(stage, "tools");
     mkdirSync(app, { recursive: true });
     mkdirSync(tools);
     cpSync(dist, join(app, "dist"), { recursive: true, filter: (path) => !path.endsWith(".map") });
     cpSync(join(root, "workflows"), join(stage, "workflows"), { recursive: true, filter: (path) => !path.endsWith(".test.ts") });
-    cpSync(join(root, "mulai.mjs"), join(stage, "mulai.mjs"));
-    cpSync(join(t3, "LICENSE"), join(stage, "LISENSI-T3-Code.txt"));
-    const launcher = spec.platform === "win" ? "Mulai.bat" : "Mulai.command";
+    cpSync(join(root, "start.mjs"), join(stage, "start.mjs"));
+    cpSync(join(t3, "LICENSE"), join(stage, "LICENSE-T3-Code.txt"));
+    const launcher = spec.platform === "win" ? "Start.bat" : "Start.command";
     cpSync(join(root, launcher), join(stage, launcher));
-    cpSync(join(root, "BACA-DULU.txt"), join(stage, "BACA-DULU.txt"));
+    cpSync(join(root, "READ-ME-FIRST.txt"), join(stage, "READ-ME-FIRST.txt"));
 
     const nodeName = `node-v${NODE}-${spec.node}`;
     const uvUrl = `https://github.com/astral-sh/uv/releases/download/${UV}/uv-${spec.uv}`;
@@ -139,7 +139,7 @@ async function pack(target: Target) {
       get(`https://nodejs.org/dist/v${NODE}/SHASUMS256.txt`), get(`${uvUrl}.sha256`),
     ]);
     const nodeSha = String(sums).split("\n").find((line) => line.endsWith(`  ${nodeName}`))!.split(" ")[0]!;
-    const got = join(work, "unduhan");
+    const got = join(work, "downloads");
     await Promise.all([
       installExternals(app, spec),
       unpack(`https://nodejs.org/dist/v${NODE}/${nodeName}`, nodeSha, join(got, "node")),
@@ -152,12 +152,12 @@ async function pack(target: Target) {
     const files = readdirSync(got, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
     for (const name of ["node", "uv", "uvx", "tectonic"]) {
       const file = files.find((entry) => entry.name === `${name}${exe}`);
-      if (!file) throw new Error(`${name}${exe} tidak ada di unduhannya.`);
+      if (!file) throw new Error(`${name}${exe} is not in its download.`);
       renameSync(join(file.parentPath, file.name), join(tools, file.name));
       chmodSync(join(tools, file.name), 0o755);
     }
     const license = files.find((entry) => entry.name === "LICENSE" && entry.parentPath.includes("node-v"))!;
-    renameSync(join(license.parentPath, license.name), join(tools, "LISENSI-Node.txt"));
+    renameSync(join(license.parentPath, license.name), join(tools, "LICENSE-Node.txt"));
 
     const zip = join(out, `Research-Orchestrator-${target}.zip`);
     rmSync(zip, { force: true });
@@ -171,10 +171,10 @@ async function pack(target: Target) {
 
 const asked = process.argv.slice(2);
 const unknown = asked.filter((name) => !(name in TARGETS));
-if (unknown.length > 0) throw new Error(`Tidak dikenal: ${unknown.join(", ")}. Pilihan: ${Object.keys(TARGETS).join(", ")}.`);
+if (unknown.length > 0) throw new Error(`Unknown: ${unknown.join(", ")}. Choices: ${Object.keys(TARGETS).join(", ")}.`);
 if (process.platform === "win32" && asked.some((name) => name.startsWith("mac")))
-  throw new Error("Paket Mac harus dibuat di Mac, karena zip buatan Windows kehilangan izin menjalankan berkas.");
-if (!existsSync(join(dist, "client/index.html"))) throw new Error("Susun aplikasinya dulu; lihat README.md.");
+  throw new Error("Make the Mac package on a Mac: a zip made on Windows loses the files' permission to run.");
+if (!existsSync(join(dist, "client/index.html"))) throw new Error("Build the app first; see README.md.");
 mkdirSync(cache, { recursive: true });
 const targets = (asked.length > 0 ? asked : process.platform === "win32" ? ["win-x64"] : ["mac-arm64", "win-x64"]) as Target[];
 await Promise.all(targets.map(pack));

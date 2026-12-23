@@ -1,47 +1,49 @@
 # Research Orchestrator
 
-Riset otomatis dari rencana penelitian sampai makalah PDF, dibangun di atas [T3 Code](https://github.com/pingdotgg/t3code). Masukannya satu folder yang berisi rencana penelitian. Beberapa agen (Claude, GPT, Gemini) merancang, menulis kode, menjalankan eksperimen, menganalisis, dan menulis makalah, lalu saling meninjau hasilnya.
+Automated research from a research plan to a paper in PDF, built on [T3 Code](https://github.com/pingdotgg/t3code). The input is one folder that holds a research plan. Several agents (Claude, GPT, Gemini) design the study, write the code, run the experiments, analyze the results, and write the paper, and they review each other's work.
 
-Agen memakai CLI resmi masing-masing (Claude Code, Codex, Antigravity) dengan langganan Anda, tanpa biaya API.
+The agents use their official CLIs (Claude Code, Codex, Antigravity) with your subscriptions, at no API cost.
 
-## Alur
+## How it works
 
-1. **Rencana**: agen menilai rencana dan memeriksa data. Jika ada yang kurang, riset berhenti dan bertanya.
-2. **Rancangan**: hipotesis, metrik, dan aturan keputusan ditetapkan sebelum ada hasil. *Anda menyetujui.*
-3. **Eksperimen**: pilot, lalu eksperimen utama. *Anda menyetujui setelah pilot.* Agen dapat mengusulkan eksperimen tambahan.
-4. **Analisis**: setiap angka dicocokkan dengan berkas hasil oleh program, bukan oleh agen.
-5. **Makalah**: LaTeX dan PDF. Rujukan diperiksa ke Crossref dan arXiv. *Anda menyetujui.*
+1. **Plan**: an agent evaluates the plan and checks the data. If something is missing, the research stops and asks.
+2. **Design**: hypotheses, metrics, and decision rules are fixed before any result exists. *You approve.*
+3. **Experiments**: a pilot, then the main experiments. *You approve after the pilot.* Agents can propose additional experiments.
+4. **Analysis**: a program, not an agent, checks every number against the result files.
+5. **Paper**: LaTeX and PDF. References are checked against Crossref and arXiv. *You approve.*
 
-Setiap tahap kerja ditinjau oleh model dari penyedia lain jika tersedia.
+A model from another provider reviews each stage of work when one is available.
 
-## Isi repo
+## What is in this repo
 
-| Lokasi | Isi |
+| Location | Contents |
 | --- | --- |
-| `workflows/research.ts` | Koordinator: urutan tahap, tugas agen, dan titik persetujuan |
-| `workflows/research/` | Memori, eksperimen, pemeriksaan angka dan rujukan, serta tesnya |
-| `t3code/` | T3 Code (commit `8e08b98a`) dengan halaman Research dan auto route |
-| `Mulai.command`, `Mulai.bat` | Klik dua kali untuk membuka aplikasi di Mac atau Windows |
-| `bungkus.ts` | Membuat zip siap pakai untuk dibagikan |
-| `*.ps1` | Skrip PowerShell untuk pengembangan di Windows |
+| `workflows/research.ts` | Coordinator: the order of stages, the agents' tasks, and the approval points |
+| `workflows/research/` | Memory, experiments, number and citation checks, and their tests |
+| `t3code/` | T3 Code (commit `8e08b98a`) with the Research page and auto route |
+| `Start.command`, `Start.bat` | Double-click to open the app on Mac or Windows |
+| `package.ts` | Makes ready-to-use zips to share |
+| `*.ps1` | PowerShell scripts for development on Windows |
 
-Folder `.repos` milik T3 Code tidak disertakan karena hanya berisi salinan kode rujukan.
+T3 Code's `.repos` folder is left out because it only holds copies of reference code.
 
-## Membagikan ke orang lain
+## Share it with someone
 
 ```
-node bungkus.ts
+node package.ts
 ```
 
-Perintah ini membuat `bungkusan/Research-Orchestrator-mac-arm64.zip` dan `Research-Orchestrator-win-x64.zip`, berisi aplikasi, Node, uv, dan Tectonic. Untuk Mac Intel: `node bungkus.ts mac-x64`. Paket Mac hanya bisa dibuat di Mac. Susun ulang aplikasinya lebih dahulu jika kode di `t3code` berubah.
+This makes `release/Research-Orchestrator-mac-arm64.zip` and `release/Research-Orchestrator-win-x64.zip`, which contain the app, Node, uv, and Tectonic. For Intel Macs: `node package.ts mac-x64`. Mac packages can only be made on a Mac. If the code in `t3code` has changed, rebuild the app first.
 
-Penerima mengekstrak zip lalu mengklik dua kali `Mulai.command` (Mac) atau `Mulai.bat` (Windows). Penerima tetap perlu memasang satu CLI agen dan masuk dengan akunnya sendiri. Petunjuknya ada di `BACA-DULU.txt`.
+The recipient extracts the zip and double-clicks `Start.command` (Mac) or `Start.bat` (Windows). They still need to install one agent CLI and sign in with their own account. `READ-ME-FIRST.txt` has the instructions.
 
-Bagikan zip dari `bungkusan/`, bukan folder repo ini: `.t3-dev` di repo berisi kredensial Anda. Data paket tersimpan di `~/.research-orchestrator`, di luar folder paket.
+Share the zips from `release/`, not this repo's folder: `.t3-dev` in the repo holds your credentials. A package keeps its data in `~/.research-orchestrator`, outside its own folder.
 
-## Memasang dari kode
+## Install from source
 
-Diperlukan Mac atau Windows, Git, Node.js 24 atau lebih baru, [pnpm](https://pnpm.io), [uv](https://docs.astral.sh/uv/), dan [Tectonic](https://tectonic-typesetting.github.io). Pasang dan masuk ke sedikitnya satu CLI agen: Claude Code, Codex, atau Antigravity.
+You need a Mac or Windows computer, Git, Node.js 24 or later, [pnpm](https://pnpm.io), [uv](https://docs.astral.sh/uv/), and [Tectonic](https://tectonic-typesetting.github.io). Install and sign in to at least one agent CLI: Claude Code, Codex, or Antigravity.
+
+On Windows:
 
 ```powershell
 git config --global core.longpaths true
@@ -49,60 +51,61 @@ git clone https://github.com/muhammad-zainal-muttaqin/Research-Orchestrator.git
 cd Research-Orchestrator\t3code
 pnpm install
 cd ..
-.\jalankan.ps1
+.\start.ps1
 ```
 
-Di Mac, setelah `git clone`:
+On a Mac:
 
 ```sh
+git clone https://github.com/muhammad-zainal-muttaqin/Research-Orchestrator.git
 cd Research-Orchestrator/t3code
 pnpm install
 pnpm exec vp run --filter '@t3tools/web' --filter t3 build
 cd ..
-./Mulai.command
+./Start.command
 ```
 
-Penyusunan pertama memakan waktu sekitar satu menit.
+The first build takes about a minute.
 
-Jika Claude Code Anda diarahkan ke layanan lain, `claude-anthropic.json` mengembalikannya ke Anthropic. Berkas itu dipakai lewat Settings > Providers > Claude, pada argumen peluncuran `--settings`.
+If your Claude Code points to another service, `claude-anthropic.json` points it back to Anthropic. Use that file in Settings > Providers > Claude, in the launch argument `--settings`.
 
-## Menjalankan
+## Run it
 
-1. `.\jalankan.ps1` membuka T3 Code versi riset. Datanya tersimpan di `.t3-dev`, terpisah dari T3 Code harian. Setelah kode di `t3code` berubah, jalankan `.\jalankan.ps1 -Bangun`. Perubahan di `workflows` langsung terbaca.
-2. Settings > Threads > Auto route: atur urutan model. Model utama dipakai sampai kuotanya habis, lalu model berikutnya melanjutkan thread yang sama.
-3. Web terbuka sendiri setelah aplikasi siap; `.\buka.ps1` membukanya lagi. Halaman pertamanya **Research**; T3 Code biasa ada di **Code** di kiri bawah. Isi folder riset, lalu klik **Start research**. Cara lain lewat terminal: `.\riset.ps1 'D:\folder-riset'`. Folder minimal berisi rencana penelitian (`.docx`, `.pdf`, `.md`, `.txt`, atau `.tex`).
+1. `.\start.ps1` (Windows) or `./Start.command` (Mac) opens the research build of T3 Code. Its data is in `.t3-dev`, separate from your everyday T3 Code. After the code in `t3code` changes, run `.\start.ps1 -Build` on Windows, or repeat the build command above on a Mac. Changes in `workflows` are picked up right away.
+2. Settings > Threads > Auto route: set the order of the models. The first model is used until its quota runs out, then the next one continues the same thread.
+3. The web page opens by itself when the app is ready. To open it again, run `.\open.ps1` on Windows or `./Start.command` on a Mac. The first page is **Research**; the usual T3 Code is under **Code** at the bottom left. Enter the research folder, then click **Start research**. On Windows you can also use the terminal: `.\research.ps1 'D:\my-study'`. The folder needs at least a research plan (`.docx`, `.pdf`, `.md`, `.txt`, or `.tex`).
 
-Persetujuan diminta pada tiga titik: rancangan, setelah pilot, dan draf makalah. Tambahkan `-TanpaPersetujuan` untuk melewatinya.
+You are asked to approve at three points: the design, after the pilot, and the paper draft. Add `-NoApprovals` to `research.ps1` to skip them.
 
-## Halaman riset
+## The Research page
 
-- **Chat**: percakapan setiap agen, seperti chat T3 Code. Tampilan mengikuti agen yang sedang bekerja. Tulis pesan kapan saja; agen mencatat permintaan yang menyangkut tahap berikutnya di `.research/instructions.md`.
-- **Progress**: langkah demi langkah, termasuk kartu persetujuan.
-- **Experiments**, **Paper**, **Memory**: daftar eksperimen, PDF makalah, dan memori bersama.
-- Klik kanan sebuah riset, atau tombol titik tiga di samping judulnya: pin, snooze, settle, ganti nama, judul otomatis, buka folder, salin path, riset ulang, batalkan, dan hapus dari daftar. Menghapus dari daftar tidak menghapus folder riset.
+- **Chat**: each agent's conversation, like a T3 Code chat. The view follows the agent that is working. Write a message at any time; the agent records requests that concern later stages in `.research/instructions.md`.
+- **Progress**: step by step, including the approval cards.
+- **Experiments**, **Paper**, **Memory**: the list of experiments, the paper's PDF, and the shared memory.
+- Right-click a research, or use the three-dot button beside its title: pin, snooze, settle, rename, automatic title, open folder, copy path, research again, cancel, and remove from the list. Removing it from the list does not delete the research folder.
 
-Gunakan satu folder untuk satu penelitian. Memori, hasil, dan makalah tersimpan per folder. Riset ulang di folder yang sama memindahkan memori, hasil, dan makalah lama ke `.research/archive`.
+Use one folder for one study. Memory, results, and the paper are stored per folder. Researching again in the same folder moves the old memory, results, and paper to `.research/archive`.
 
-Membatalkan riset juga menghentikan eksperimennya yang masih berjalan.
+Cancelling a research also stops its running experiments.
 
-## Hasil di folder riset
+## Results in the research folder
 
-| Lokasi | Isi |
+| Location | Contents |
 | --- | --- |
-| `.research/STATE.md` | Memori bersama: yang selesai, keputusan, langkah berikutnya |
-| `.research/instructions.md` | Permintaan pengguna kepada para agen |
-| `.research/plan.md` | Rancangan eksperimen |
-| `.research/runs/<id>/` | Log dan `metrics.json` setiap eksperimen |
-| `.research/analysis/` | Analisis dan daftar angka yang diperiksa terhadap berkas hasil |
-| `paper/main.pdf` | Makalah |
+| `.research/STATE.md` | Shared memory: what is done, decisions, next steps |
+| `.research/instructions.md` | Your requests to the agents |
+| `.research/plan.md` | Experiment design |
+| `.research/runs/<id>/` | Log and `metrics.json` of each experiment |
+| `.research/analysis/` | Analysis and the list of numbers checked against the result files |
+| `paper/main.pdf` | Paper |
 
-Internet Download Manager mengambil alih PDF sehingga tab Paper kosong. Kecualikan `127.0.0.1` di IDM: Options > File types > daftar situs yang tidak diunduh otomatis. Menutup IDM saja tidak cukup karena `IDMIntegrator64.exe` tetap berjalan.
+Internet Download Manager takes over PDFs, which leaves the Paper tab empty. Exclude `127.0.0.1` in IDM: Options > File types > the list of sites that are not downloaded automatically. Closing IDM is not enough because `IDMIntegrator64.exe` keeps running.
 
-## Lokasi eksperimen
+## Where experiments run
 
-- Lokal: bawaan.
-- RunPod: buat Pod, lalu `-Compute '{"kind":"ssh","command":["ssh","-p","PORT","root@IP"],"dir":"/workspace/riset"}'`. Matikan Pod sendiri setelah selesai.
-- Colab: pilih **Google Colab** di formulir, lalu klik **Add server** satu kali; server Colab MCP dipasang untuk semua agen. Lewat terminal: `-Compute '{"kind":"colab"}'`. Saat eksperimen dimulai, agen membuka notebook di browser komputer ini dan Anda perlu masuk ke akun Google.
+- Local: the default.
+- RunPod: create a Pod, then choose **RunPod or SSH** in the form, or pass `-Compute '{"kind":"ssh","command":["ssh","-p","PORT","root@IP"],"dir":"/workspace/research"}'` in the terminal. Shut the Pod down yourself afterwards.
+- Colab: choose **Google Colab** in the form, then click **Add server** once; the Colab MCP server is installed for all agents. In the terminal: `-Compute '{"kind":"colab"}'`. When the experiments start, the agent opens a notebook in this computer's browser and you need to sign in to your Google account.
 
 ## Undermind
 
@@ -113,18 +116,18 @@ codex mcp add undermind --url https://mcp.undermind.ai/mcp --oauth-client-id cod
 codex mcp login undermind
 ```
 
-Tanpa Undermind, agen memakai pencarian web.
+Without Undermind, the agents use web search.
 
-## Pengujian
+## Tests
 
-```powershell
+```
 node --test workflows/research/lib.test.ts workflows/research/flow.test.ts
 ```
 
-`flow.test.ts` menjalankan seluruh alur dengan agen tiruan, tanpa memakai kuota.
+`flow.test.ts` runs the whole workflow with scripted agents, without using any quota.
 
-Yang belum diuji dengan layanan aslinya: eksperimen di Colab dan RunPod, pencarian Undermind, serta perpindahan model saat kuota benar-benar habis. Paket Windows buatan `bungkus.ts` juga belum dicoba di Windows. Aplikasi seluler T3 Code belum memiliki halaman riset.
+Not yet tested against the real services: experiments on Colab and RunPod, Undermind search, and switching models when a quota really runs out. The Windows package made by `package.ts` has not been tried on Windows yet. The T3 Code mobile app has no research page yet.
 
-## Lisensi
+## License
 
-T3 Code berlisensi MIT; lihat `t3code/LICENSE`.
+T3 Code is MIT licensed; see `t3code/LICENSE`.

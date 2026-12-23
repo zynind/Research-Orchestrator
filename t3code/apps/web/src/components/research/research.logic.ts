@@ -278,7 +278,7 @@ export function studyTitle(
   return found === undefined ? null : (JSON.parse(found) as string).trim() || null;
 }
 
-/** One key for one folder. Windows ignores case and accepts both slashes; riset.ps1 does the same. */
+/** One key for one folder. Windows ignores case and accepts both slashes; research.ps1 does the same. */
 export const folderKey = (folder: string): string =>
   /^(?:[a-z]:|\\\\)/i.test(folder) ? folder.replaceAll("/", "\\").toLowerCase() : folder;
 

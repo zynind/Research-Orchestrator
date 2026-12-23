@@ -1,0 +1,23 @@
+RESEARCH ORCHESTRATOR
+
+1. Extract the whole zip to a normal folder. On Windows choose a short path, such as C:\Research.
+2. Double-click:
+   - Mac:     Start.command
+   - Windows: Start.bat
+3. The browser opens by itself. Keep the terminal window open while you use the app.
+
+ONCE, BEFORE YOUR FIRST RESEARCH
+Install at least one agent and sign in with your own account:
+   - Claude Code: https://claude.com/claude-code
+   - Codex:       https://developers.openai.com/codex
+   - Antigravity: https://antigravity.google
+Then close this app and open it again.
+
+IF IT IS BLOCKED THE FIRST TIME (this package is not signed)
+   - Mac:     System Settings > Privacy & Security > Open Anyway, then double-click again.
+              Once allowed, Start.command removes the download mark from this folder's files.
+   - Windows: More info > Run anyway.
+
+The agents, Python packages, and LaTeX packages still need an internet connection.
+The app's data and sign-ins are stored in .research-orchestrator in your home folder,
+not in this folder.

@@ -95,9 +95,9 @@ const part = (heading: string, lines: ReadonlyArray<string>) =>
 const experimentsPart = (heading: string, experiments: ReadonlyArray<typeof Experiment.Type>) => {
   const shown = experiments.slice(0, 8).map(({ id, purpose }) => `\`${id}\`: ${purpose}`);
   const hours = experiments.reduce((total, { maxHours }) => total + maxHours, 0);
-  return part(`${heading}: ${experiments.length}, paling lama ${Number(hours.toFixed(1))} jam`, [
+  return part(`${heading}: ${experiments.length}, at most ${Number(hours.toFixed(1))} hours`, [
     ...shown,
-    ...(experiments.length > shown.length ? [`dan ${experiments.length - shown.length} lainnya`] : []),
+    ...(experiments.length > shown.length ? [`and ${experiments.length - shown.length} more`] : []),
   ]).replace(/^.*: 0,.*$/, "");
 };
 const page = (...parts: ReadonlyArray<string>) => parts.filter(Boolean).join("\n\n");
@@ -124,7 +124,7 @@ workflow(
   "research",
   {
     // Raise it when a question's choices change: a run already waiting would refuse every answer.
-    version: 3,
+    version: 4,
     payload: Schema.Struct({
       /** Absolute path of the project folder. It holds at least the research plan. */
       project: Schema.String,
@@ -141,7 +141,7 @@ workflow(
       summary: Schema.String,
       uncheckedCitations: Problems,
     }),
-    asks: { checkpoint: "Persetujuan riset" },
+    asks: { checkpoint: "Research approval" },
     onEnd: (payload, { outcome }) =>
       outcome === "completed"
         ? Effect.void
@@ -181,7 +181,7 @@ workflow(
       for (let round = 1; ; round++) {
         const review = yield* agent(`${key}/review/${round}`, {
           ...options,
-          title: `Tinjauan: ${stage} (${round})`,
+          title: `Review: ${stage} (${round})`,
           reviewOf: thread,
           brief: brief(reviewTask(what, checks)),
           returns: Review,
@@ -222,13 +222,13 @@ workflow(
         title: heading,
         kind: "checkpoint",
         choices: [
-          ...choices.map((value) => ["Revisi", "Jawab"].includes(value) ? { value, requireReason: true } : value),
-          "Hentikan",
+          ...choices.map((value) => ["Revise", "Answer"].includes(value) ? { value, requireReason: true } : value),
+          "Stop",
         ],
         data: { body },
       });
       const { choice, reason } = Option.getOrThrow(answer);
-      if (choice === "Hentikan") return yield* stop(reason ?? `Dihentikan pada: ${heading}`);
+      if (choice === "Stop") return yield* stop(reason ?? `Stopped at: ${heading}`);
       return { choice, reason: reason ?? "" };
     });
 
@@ -238,7 +238,7 @@ workflow(
       if (compute.kind === "colab") {
         yield* agent(`${base}/colab`, {
           ...options,
-          title: `Eksperimen Colab: ${experiment.id}`,
+          title: `Colab experiment: ${experiment.id}`,
           quiet: "30 minutes",
           brief: brief(
             `Run this experiment in Google Colab with the Colab MCP tools, wait for it to finish, and copy its metrics.json and log to .research/runs/${experiment.id}/. Call open_colab_browser_connection first: it opens a notebook in the browser of this computer, where the person may have to sign in to Google. When it returns false, wait a minute and call it again, up to 10 times. If the Colab tools are not available to you, say so and submit without a metrics file.`,
@@ -313,7 +313,7 @@ workflow(
 
     // 1. Read and evaluate the plan.
     yield* tags(["research"]);
-    yield* title(`Riset: ${project.split(/[\\/]/).filter(Boolean).at(-1)}`);
+    yield* title(`Research: ${project.split(/[\\/]/).filter(Boolean).at(-1)}`);
     const inputs = yield* step(
       "intake",
       { returns: Schema.Struct({ project: Schema.String, documents: Problems, files: Schema.Number }) },
@@ -321,7 +321,7 @@ workflow(
     );
     const assess = yield* agent("assess", {
       ...options,
-      title: "Riset: evaluasi rencana",
+      title: "Research: plan evaluation",
       brief: brief(
         `Study the research plan and everything else in this folder, then evaluate the plan. The documents are:\n${list(inputs.documents)}`,
         `Write .research/assessment.md:
@@ -332,7 +332,7 @@ workflow(
 - whether the plan fits the available compute. ${COMPUTE[compute.kind]}`,
         "title is a short name for this study, at most 10 words, in the language of the plan. If a paper title is already planned, use it.",
         "If the folder holds plans for more than one separate study and the instructions do not say which one to do, do not choose or combine them: set ready to false and name the studies in missing.",
-        "Otherwise ready is false only when an input that nobody but the person can provide is missing. List each such input in missing, in Indonesian.",
+        "Otherwise ready is false only when an input that nobody but the person can provide is missing. List each such input in missing, in English.",
         compute.kind === "colab"
           ? "Look whether you have the tool open_colab_browser_connection, without calling it. If you do not, ready is false too, and missing names the Colab MCP server, which the person adds in Settings > Tools."
           : "",
@@ -345,9 +345,9 @@ workflow(
     for (let round = 1; !assessment.ready; round++) {
       yield* checkpoint(
         `inputs/${round}`,
-        "Data atau informasi untuk riset ini belum lengkap. Lengkapi, lalu lanjutkan.",
-        ["Sudah dilengkapi"],
-        part("Yang masih kurang", assessment.missing),
+        "Some data or information for this research is missing. Provide it, then continue.",
+        ["Provided"],
+        part("Still missing", assessment.missing),
       ).pipe(
         Effect.flatMap(({ reason }) =>
           agent(`assess/${round}`, {
@@ -369,7 +369,7 @@ workflow(
     // 2. Design the experiments, then let a person approve them.
     const design = yield* agent("design", {
       ...options,
-      title: "Riset: rancangan eksperimen",
+      title: "Research: experiment design",
       brief: brief(
         "Turn the plan and .research/assessment.md into an experiment design. Write .research/plan.md: hypotheses, data splits, conditions, baselines, metrics, seeds, statistical tests, and the rule that decides each hypothesis. Fix these rules now, before any result exists. Keep what the person's plan specifies; list every deviation as a decision with its reason. Keep the number of seeds and conditions from the plan unless the plan cannot answer its question with them.",
         COMPUTE[compute.kind],
@@ -397,16 +397,16 @@ workflow(
     for (let round = 1; checkpoints; round++) {
       const answer = yield* checkpoint(
         `approve-design/${round}`,
-        "Setujui rancangan eksperimen?",
-        ["Setujui", "Revisi"],
+        "Approve the experiment design?",
+        ["Approve", "Revise"],
         page(
           plan.summary,
-          round === 1 ? part("Belum disepakati peninjau", unsettled) : "",
-          experimentsPart("Eksperimen", plan.experiments),
-          "Rancangan lengkap: `.research/plan.md`. Semua keputusan: tab Memory.",
+          round === 1 ? part("Not settled with the reviewer", unsettled) : "",
+          experimentsPart("Experiments", plan.experiments),
+          "Full design: `.research/plan.md`. All decisions: Memory tab.",
         ),
       );
-      if (answer.choice === "Setujui") break;
+      if (answer.choice === "Approve") break;
       const revised = yield* agent(`design/revise/${round}`, {
         thread: design.thread,
         timeout: options.timeout,
@@ -420,7 +420,7 @@ workflow(
     // 3. Implement.
     const code = yield* agent("implement", {
       ...options,
-      title: "Riset: implementasi",
+      title: "Research: implementation",
       brief: brief(
         "Implement the experiments in .research/plan.md: environment, data loading, preprocessing, models, training, evaluation, and tests for the splits and metrics. Reuse code that is already in this folder. Pin the dependency versions.",
         `Make exactly these commands work:\n${JSON.stringify(plan.experiments, null, 2)}`,
@@ -441,7 +441,7 @@ workflow(
     // 4. Pilot, then main experiments, then as many more as the evidence calls for.
     const { thread: analyst } = yield* agent("analyst", {
       ...options,
-      title: "Riset: analisis",
+      title: "Research: analysis",
       brief: brief(
         "You will analyze this project's experiment results in the following turns. For now, read .research/plan.md and the experiment code so that you know what each metrics.json contains. Change nothing.",
       ),
@@ -459,7 +459,7 @@ Decide:
 - proceed: go on with the planned main experiments
 - add_experiments: a specific open question needs more runs. List them with new ids and ready-to-run commands; implement any code they need
 - finish: the evidence answers the research question, whether for or against the hypotheses
-- ask_person: only a person can decide. Put the question in question, in Indonesian, in plain words and with the options and what each costs. The person answers in their own words, and you then decide again with their answer
+- ask_person: only a person can decide. Put the question in question, in English, in plain words and with the options and what each costs. The person answers in their own words, and you then decide again with their answer
 
 experiments is empty unless you add some. question is empty unless you ask.
 
@@ -503,30 +503,30 @@ ${RULES}`,
       note = "";
       const asks = latest.decision === "ask_person" && latest.question !== "";
       if (!checkpoints && !asks) break;
-      const go = latest.decision === "finish" ? "Lanjut ke analisis akhir" : "Jalankan";
+      const go = latest.decision === "finish" ? "Go to the final analysis" : "Run";
       const answer = yield* checkpoint(
         `approve-main${nth}`,
         asks
-          ? "Analisis pilot memerlukan keputusan Anda."
+          ? "The pilot analysis needs your decision."
           : latest.decision === "finish"
-            ? "Pilot sudah menjawab pertanyaan riset. Lanjut ke analisis akhir?"
-            : "Pilot selesai. Jalankan eksperimen utama?",
-        asks ? ["Jawab", go] : [go],
+            ? "The pilot already answers the research question. Go to the final analysis?"
+            : "The pilot is done. Run the main experiments?",
+        asks ? ["Answer", go] : [go],
         page(
           asks ? `**${latest.question}**` : "",
           latest.summary,
-          part("Belum disepakati peninjau", unsettled),
-          experimentsPart("Eksperimen tambahan", latest.experiments),
+          part("Not settled with the reviewer", unsettled),
+          experimentsPart("Additional experiments", latest.experiments),
           latest.decision === "finish"
             ? ""
             : experimentsPart(
-                "Eksperimen utama",
+                "Main experiments",
                 plan.experiments.filter((experiment) => experiment.phase === "main"),
               ),
-          "Semua keputusan: tab Memory.",
+          "All decisions: Memory tab.",
         ),
       );
-      if (answer.choice === "Jawab") {
+      if (answer.choice === "Answer") {
         note = answered(latest.question, answer.reason);
         continue;
       }
@@ -557,24 +557,24 @@ ${RULES}`,
         note = "";
         if (left <= 0) break;
         if (latest.decision === "ask_person") {
-          const question = latest.question || "Bagaimana riset ini dilanjutkan?";
+          const question = latest.question || "How should this research continue?";
           const answer = yield* checkpoint(
             `decide/${round}`,
-            "Analisis memerlukan keputusan Anda.",
+            "The analysis needs your decision.",
             [
-              "Jawab",
-              ...(latest.experiments.length > 0 ? ["Jalankan eksperimen tambahan"] : []),
-              "Selesaikan analisis",
+              "Answer",
+              ...(latest.experiments.length > 0 ? ["Run the additional experiments"] : []),
+              "Finish the analysis",
             ],
             page(
               `**${question}**`,
               latest.summary,
-              part("Belum disepakati peninjau", unsettled),
-              experimentsPart("Eksperimen tambahan", latest.experiments),
+              part("Not settled with the reviewer", unsettled),
+              experimentsPart("Additional experiments", latest.experiments),
             ),
           );
-          if (answer.choice === "Selesaikan analisis") break;
-          if (answer.choice === "Jawab") {
+          if (answer.choice === "Finish the analysis") break;
+          if (answer.choice === "Answer") {
             note = answered(question, answer.reason);
             continue;
           }
@@ -610,11 +610,11 @@ ${RULES}`,
         if (round > 4) {
           const { choice } = yield* checkpoint(
             `${key}/unresolved/${round}`,
-            "Pemeriksaan otomatis masih menemukan masalah. Perbaiki secara manual, lalu lanjutkan.",
-            ["Sudah diperbaiki", "Lanjutkan apa adanya"],
-            part("Masalah", problems),
+            "Automatic checks still find problems. Fix them by hand, then continue.",
+            ["Fixed", "Continue as is"],
+            part("Problems", problems),
           );
-          if (choice === "Lanjutkan apa adanya") return;
+          if (choice === "Continue as is") return;
           continue;
         }
         yield* agent(`${key}/fix/${round}`, {
@@ -649,7 +649,7 @@ ${RULES}`,
     // 6. Write the paper, from related work to a compiled PDF.
     const writer = yield* agent("paper", {
       ...options,
-      title: "Riset: penulisan makalah",
+      title: "Research: paper writing",
       brief: brief(
         `Write the complete paper in ${language} as LaTeX: paper/main.tex and paper/refs.bib. Use the template in this folder if there is one, otherwise the article class. It must compile with tectonic.`,
         `Work in this order: outline with the evidence for each section, related work, method, experiments, results, discussion, limitations, conclusion, introduction, abstract. Base it on .research/plan.md, .research/analysis/final.md, .research/assessment.md, and the code.`,
@@ -701,15 +701,15 @@ ${RULES}`,
     for (let round = 1; checkpoints; round++) {
       const answer = yield* checkpoint(
         `approve-paper/${round}`,
-        "Setujui draf makalah?",
-        ["Setujui", "Revisi"],
+        "Approve the paper draft?",
+        ["Approve", "Revise"],
         page(
           final.value.summary,
-          round === 1 ? part("Belum disepakati peninjau", unsettled) : "",
-          "Makalah: tab Paper, atau `paper/main.pdf`",
+          round === 1 ? part("Not settled with the reviewer", unsettled) : "",
+          "Paper: Paper tab, or `paper/main.pdf`",
         ),
       );
-      if (answer.choice === "Setujui") break;
+      if (answer.choice === "Approve") break;
       const revision = yield* agent(`paper/revise/${round}`, {
         thread: writer.thread,
         timeout: options.timeout,

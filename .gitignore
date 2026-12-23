@@ -1,12 +1,12 @@
-# Data aplikasi, termasuk kredensial
+# App data, including credentials
 /.t3-dev/
 /.upstream-t3code.git/
-# Rencana dan hasil riset
+# Research plans and results
 /Research-Sources/
 /Riset-*/
 /contoh-uji-mini/
 .research/
-# Salinan kode rujukan T3 Code
+# T3 Code's copies of reference code
 /t3code/.repos/
-# Paket zip buatan bungkus.ts
-/bungkusan/
+# Zip packages made by package.ts
+/release/

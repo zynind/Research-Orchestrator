@@ -1,5 +1,5 @@
-// Menjalankan Research Orchestrator di Mac dan Windows, lalu membukanya di browser.
-// Dipanggil oleh Mulai.command dan Mulai.bat. --tanpa-peramban: jangan membuka browser.
+// Starts Research Orchestrator on Mac and Windows, then opens it in the browser.
+// Called by Start.command and Start.bat. --no-browser: print the link instead.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -8,27 +8,27 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 const root = import.meta.dirname;
 const windows = process.platform === "win32";
-// Paket zip membawa aplikasi yang sudah disusun; di repo hasil susunannya ada di t3code.
-const packaged = existsSync(join(root, "aplikasi"));
-const server = join(root, packaged ? "aplikasi" : "t3code/apps/server", "dist/bin.mjs");
-// Data paket berisi kredensial, jadi disimpan di luar folder yang mungkin dibagikan lagi.
+// A zip package carries the built app; in the repo the build is inside t3code.
+const packaged = existsSync(join(root, "app"));
+const server = join(root, packaged ? "app" : "t3code/apps/server", "dist/bin.mjs");
+// A package's data holds credentials, so it stays outside a folder that may be shared again.
 const data =
-  process.env.RISET_DATA ?? (packaged ? join(homedir(), ".research-orchestrator") : join(root, ".t3-dev"));
-const port = process.env.RISET_PORT ?? "5733";
+  process.env.RESEARCH_DATA ?? (packaged ? join(homedir(), ".research-orchestrator") : join(root, ".t3-dev"));
+const port = process.env.RESEARCH_PORT ?? "5733";
 const url = `http://127.0.0.1:${port}`;
 
 if (!existsSync(server)) {
-  console.error("Aplikasi belum disusun. Ikuti bagian Memasang di README.md.");
+  console.error("The app is not built yet. Follow \"Install from source\" in README.md.");
   process.exit(1);
 }
 
 const pathKey = Object.keys(process.env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
-// Pemasang CLI agen menaruh programnya di sini, yang belum tentu ada di PATH.
+// Agent CLI installers put their programs here, which PATH may not include.
 const extra = [join(homedir(), ".local/bin"), ...(windows ? [] : ["/opt/homebrew/bin", "/usr/local/bin"])];
 const env = {
   ...process.env,
   T3CODE_WORKFLOWS: join(root, "workflows"),
-  [pathKey]: [join(root, "alat"), process.env[pathKey], ...extra].filter(Boolean).join(delimiter),
+  [pathKey]: [join(root, "tools"), process.env[pathKey], ...extra].filter(Boolean).join(delimiter),
 };
 
 const answers = async () => {
@@ -46,14 +46,14 @@ function openBrowser() {
     { env, encoding: "utf8", windowsHide: true },
   );
   const link = `${made.stdout}${made.stderr}`.match(/http:\/\/127\.0\.0\.1:\d+\/pair\S*/)?.[0];
-  if (!link) throw new Error(`Tautan masuk gagal dibuat.\n${made.stdout}${made.stderr}`);
-  if (process.argv.includes("--tanpa-peramban")) console.log(`Tautan masuk: ${link}`);
+  if (!link) throw new Error(`Could not create the sign-in link.\n${made.stdout}${made.stderr}`);
+  if (process.argv.includes("--no-browser")) console.log(`Sign-in link: ${link}`);
   else if (windows) spawn("rundll32", ["url.dll,FileProtocolHandler", link], { stdio: "ignore" });
   else spawn("open", [link], { stdio: "ignore" });
 }
 
 if (await answers()) {
-  console.log("Aplikasi sudah berjalan. Membuka browser...");
+  console.log("The app is already running. Opening the browser...");
   openBrowser();
 } else {
   const found = ["claude", "codex", "agy"].filter(
@@ -61,10 +61,10 @@ if (await answers()) {
   );
   if (found.length === 0)
     console.log(
-      "\nPERHATIAN: Claude Code, Codex, atau Antigravity belum ditemukan. Aplikasi tetap terbuka,\n" +
-        "tetapi riset memerlukan sedikitnya satu yang terpasang dan sudah masuk akun.\n",
+      "\nNOTE: Claude Code, Codex, or Antigravity was not found. The app still opens,\n" +
+        "but research needs at least one of them installed and signed in.\n",
     );
-  console.log("Menjalankan aplikasi. Biarkan jendela ini terbuka; tutup untuk berhenti.\n");
+  console.log("Starting the app. Keep this window open; close it to stop.\n");
   const child = spawn(
     process.execPath,
     [server, "serve", homedir(), "--host", "127.0.0.1", "--port", port, "--base-dir", data],

@@ -73,7 +73,7 @@ fs.writeFileSync(d+"/metrics.json",'{"acc":0.5}');`,
   );
   world = {
     dir, names: new Set(), briefs: {}, asked: {},
-    answers: { "approve-design/1": ["Setujui"], "approve-main": ["Jalankan"], "approve-paper/1": ["Setujui"], ...options.answers },
+    answers: { "approve-design/1": ["Approve"], "approve-main": ["Run"], "approve-paper/1": ["Approve"], ...options.answers },
     agent: (name: string) => {
       const given = options.agents?.[name] ?? options.analyses?.[name];
       if (given) return given;
@@ -135,9 +135,9 @@ test("an answer to the analyst's question reaches it and can add experiments", a
       "analyze/2": decide("add_experiments", { experiments: [experiment("extra", "main"), experiment("m", "main")] }),
     },
     answers: {
-      "approve-main": ["Jawab", "Take B"],
-      "approve-main/2": ["Jalankan", "be quick"],
-      "decide/1": ["Jawab", "Yes, five more"],
+      "approve-main": ["Answer", "Take B"],
+      "approve-main/2": ["Run", "be quick"],
+      "decide/1": ["Answer", "Yes, five more"],
     },
   });
   assert.ok(existsSync(result.pdf), String(result));
@@ -166,9 +166,9 @@ test("missing inputs, revisions, open review issues and stopping are handled", a
       ...Object.fromEntries([1, 2, 3].map((round) => [`design/review/${round}`, blocking])),
     },
     answers: {
-      "inputs/1": ["Sudah dilengkapi"],
-      "approve-design/1": ["Revisi", "Fewer seeds"],
-      "approve-design/2": ["Hentikan", "Not now"],
+      "inputs/1": ["Provided"],
+      "approve-design/1": ["Revise", "Fewer seeds"],
+      "approve-design/2": ["Stop", "Not now"],
     },
   });
   assert.match(asked["inputs/1"].data.body, /Data/);
@@ -185,8 +185,8 @@ test("what the person repairs by hand is checked again", async () => {
   const { result, asked } = await play({
     agents: { "final-analysis": { get summary() { mkdirSync(join(world.dir, ".research/analysis"), { recursive: true }); writeFileSync(file(), wrong); return "ok"; }, decisions: [], next: "" } },
     answers: {
-      "claims/unresolved/5": ["Sudah diperbaiki", undefined, () => looks++],
-      "claims/unresolved/6": ["Sudah diperbaiki", undefined, () => writeFileSync(file(), wrong.replace("0.9", "0.5"))],
+      "claims/unresolved/5": ["Fixed", undefined, () => looks++],
+      "claims/unresolved/6": ["Fixed", undefined, () => writeFileSync(file(), wrong.replace("0.9", "0.5"))],
     },
   });
   assert.equal(looks, 1);
@@ -197,7 +197,7 @@ test("what the person repairs by hand is checked again", async () => {
 test("Colab without its tools ends as failed experiments, not as invented results", async () => {
   const { dir } = await play({
     payload: { compute: { kind: "colab" } },
-    answers: { "claims/unresolved/5": ["Hentikan"] },
+    answers: { "claims/unresolved/5": ["Stop"] },
   });
   assert.match(readFileSync(join(dir, ".research/STATE.md"), "utf8"), /m: failed \(No readable metrics.json/);
 });
