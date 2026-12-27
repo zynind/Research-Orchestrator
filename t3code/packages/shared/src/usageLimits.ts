@@ -195,7 +195,7 @@ export function autoRouteChain(
 }
 
 /** The subscriptions a workflow's agents share, in the order they are used. */
-const WORKFLOW_DRIVERS = ["claudeAgent", "codex", "antigravity"];
+export const WORKFLOW_DRIVERS: ReadonlyArray<string> = ["claudeAgent", "codex", "antigravity"];
 
 /** Sign-ins that bill an account per use. A workflow takes one only when its person chose it. */
 const PAID_PER_USE: ReadonlySet<string | undefined> = new Set([

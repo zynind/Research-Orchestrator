@@ -59,7 +59,8 @@ if (await answers()) {
   console.log("The app is already running. Opening the browser...");
   openBrowser();
 } else {
-  const found = ["claude", "codex", "agy"].filter(
+  const agents = { claude: "Claude Code", codex: "Codex", agy: "Antigravity" };
+  const found = Object.keys(agents).filter(
     (name) => spawnSync(windows ? "where" : "which", [name], { env, stdio: "ignore" }).status === 0,
   );
   if (found.length === 0)
@@ -67,6 +68,15 @@ if (await answers()) {
       "\nNOTE: Claude Code, Codex, or Antigravity was not found. The app still opens,\n" +
         "but research needs at least one of them installed and signed in.\n",
     );
+  // One that is there but does not start would silently never take a turn.
+  for (const name of found) {
+    const { status, stderr, error } = spawnSync(name, ["--version"], {
+      env, encoding: "utf8", shell: windows, windowsHide: true, timeout: 20_000,
+    });
+    if (status === 0) continue;
+    const reason = stderr?.match(/^.*Error: .*$/m)?.[0] ?? error?.message ?? stderr?.trim().split("\n").at(-1);
+    console.log(`\nNOTE: ${agents[name]} is installed but does not start, so research cannot use it.\n${reason}\n`);
+  }
   console.log("Starting the app. Keep this window open; close it to stop.\n");
   const child = spawn(
     process.execPath,

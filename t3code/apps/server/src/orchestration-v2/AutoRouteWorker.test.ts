@@ -28,6 +28,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { layer as layerProviderRegistry } from "../provider/testUtils/providerRegistryMock.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapter.ts";
@@ -76,6 +77,7 @@ const limitedThread = (
     >;
   }) => Effect.Effect<void, never, Scope>,
   workflowRun?: OrchestrationV2WorkflowOrigin,
+  registry = layerProviderRegistry([serverProvider(claude), serverProvider(codex)]),
 ) =>
   Effect.gen(function* () {
     const cwd = yield* checkpointWorkspace("auto-route");
@@ -124,7 +126,7 @@ const limitedThread = (
                 sweeps.set(name, work.pipe(Effect.provideContext(context), Effect.orDie));
               }),
           }),
-          layerProviderRegistry([serverProvider(claude), serverProvider(codex)]),
+          registry,
           // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the thread belongs to no stored project
           Layer.mock(ProjectService.ProjectService)({
             getById: () => Effect.succeedNone,
@@ -306,6 +308,53 @@ describe("auto route", () => {
       },
     ),
   );
+
+  it.effect("moves a workflow's thread to a provider repaired since it was last checked", () => {
+    let repaired = false;
+    const registry = Layer.effect(
+      ProviderRegistry.ProviderRegistry,
+      Effect.map(ProviderRegistry.ProviderRegistry, (service) => {
+        const getProviders = Effect.sync(() => [
+          serverProvider(claude),
+          repaired
+            ? serverProvider(codex)
+            : {
+                ...serverProvider(codex),
+                checkedAt: "1969-12-31T00:00:00.000Z",
+                status: "error" as const,
+                auth: { status: "unknown" as const },
+              },
+        ]);
+        return {
+          ...service,
+          getProviders,
+          refreshInstance: (instanceId: ProviderInstanceId) =>
+            Effect.suspend(() => {
+              assert.equal(instanceId, codex.instanceId);
+              repaired = true;
+              return getProviders;
+            }),
+        };
+      }),
+    ).pipe(Layer.provide(layerProviderRegistry()));
+    return limitedThread(
+      [],
+      (t) =>
+        Effect.gen(function* () {
+          yield* t.refuse(0);
+          yield* t.sweep;
+          assert.equal(t.turns.length, 2);
+          assert.equal(t.turns[1]!.turn.providerThread.providerInstanceId, codex.instanceId);
+        }),
+      {
+        environmentId: EnvironmentId.make("environment:auto-route"),
+        runId: "run",
+        workflow: "research",
+        step: "implement/data",
+      },
+      registry,
+    );
+  });
 
   it.effect("moves a turn the provider holds open until its reset", () =>
     limitedThread([codex], (t) =>

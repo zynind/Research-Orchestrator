@@ -16,6 +16,7 @@ import * as Stream from "effect/Stream";
 
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import { recheckProviders } from "../provider/recheckProviders.ts";
 import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { forkParked } from "../serverActivation.ts";
@@ -92,7 +93,7 @@ const makeSweep = Effect.gen(function* () {
     const effective =
       thread.workflowRun === undefined
         ? resolved
-        : withWorkflowRoute(resolved, yield* providers.getProviders);
+        : withWorkflowRoute(resolved, yield* recheckProviders(providers));
     if (!isAutoRouted(effective, thread.modelSelection)) {
       held.delete(threadId);
       return;

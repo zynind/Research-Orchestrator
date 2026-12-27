@@ -36,6 +36,7 @@ import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import { recheckProviders } from "../provider/recheckProviders.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as WorkflowAgentLinks from "./WorkflowAgentLinks.ts";
@@ -279,6 +280,7 @@ const make = Effect.gen(function* () {
         });
       }
       const projectId = yield* projectIdOf(input.project);
+      if (input.reviewOf !== undefined) yield* recheckProviders(providers);
       const defaults = yield* projectDefaults(projectId);
       const reviewer =
         input.model === undefined && input.reviewOf !== undefined
@@ -360,6 +362,7 @@ const make = Effect.gen(function* () {
         let run = waited.run;
         if (waited.timedOut || run === null) continue;
         if (run.status === "failed") {
+          yield* recheckProviders(providers);
           const next = yield* awaitRoute(threadId, run.id);
           if (next !== null) {
             turnRunId = next;
