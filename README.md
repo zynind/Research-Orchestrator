@@ -8,11 +8,11 @@ The agents use their official CLIs (Claude Code, Codex, Antigravity) with your s
 
 1. **Plan**: an agent evaluates the plan and checks the data. If something is missing, the research stops and asks.
 2. **Design**: hypotheses, metrics, and decision rules are fixed before any result exists. *You approve.*
-3. **Experiments**: a pilot, then the main experiments. *You approve after the pilot.* Agents can propose additional experiments.
-4. **Analysis**: a program, not an agent, checks every number against the result files.
-5. **Paper**: an agent first searches and reads the literature, then another writes the paper in LaTeX and PDF. References are checked against Crossref and arXiv, and a reviewer looks at the finished pages and figures. *You approve.*
+3. **Experiments**: a pilot, then the main experiments. *You approve after the pilot.* Agents can propose additional experiments. When your plan asks to find or improve a method, an agent tries up to 8 ideas after the pilot, one at a time. The program picks the best validation score, and new runs then confirm it on the test data.
+4. **Analysis**: an agent from another provider proposes up to 4 further analyses of the finished runs. A program, not an agent, checks every number against the result files, and that every figure names its script and its data.
+5. **Paper**: an agent first searches and reads the literature, then another writes the paper in LaTeX and PDF. References are checked against Crossref and arXiv, also for retractions. A reviewer looks at the finished pages and figures, and another agent compares the revised paper with the draft before it, so that a revision loses nothing. *You approve.*
 
-A model from another provider reviews each stage of work when one is available, and the other providers take turns. The code is written and reviewed in three parts: data, methods, and pipeline. When the code changes after an experiment has run, the change is reviewed too, and the experiments it affects run again.
+A model from another provider reviews each stage of work when one is available, and the other providers take turns. The Progress tab says when none was. A provider that did not work is checked again before each review and handover, so one you repair or sign in to joins by itself. The code is written and reviewed in three parts: data, methods, and pipeline. When the code changes after an experiment has run, the change is reviewed too, and the experiments it affects run again.
 
 ## What is in this repo
 
@@ -82,7 +82,7 @@ You are asked to approve at three points: the design, after the pilot, and the p
 - **Chat**: each agent's conversation, like a T3 Code chat. The view follows the agent that is working. Write a message at any time; the agent records requests that concern later stages in `.research/instructions.md`.
 - **Progress**: a table of time, agent, and activity, including usage limits and who took over. The details of every step are below it.
 - **Experiments**: status, duration, and results. Open a row for all its numbers and the end of its log.
-- **Paper** and **Documents**: the paper's PDF, and the shared memory, plan evaluation, design, literature, and final analysis.
+- **Paper** and **Documents**: the paper's PDF, and the shared memory, plan evaluation, design, ideas tried, literature, and final analysis.
 - An approval card has buttons that open the documents it is about. The app tells you when a study needs a decision, pauses, or finishes. For sound and desktop notifications, use Settings > Preferences.
 - Right-click a research, or use the three-dot button beside its title: pin, snooze, settle, rename, automatic title, open folder, copy path, research again, cancel, and remove from the list. Removing it from the list does not delete the research folder.
 
@@ -104,8 +104,10 @@ Cancelling a research also stops its running experiments.
 | `.research/plan.md` | Experiment design |
 | `.research/runs/<id>/` | Log, `metrics.json`, and predictions of each experiment |
 | `.research/code/<version>/` | The code each experiment used |
+| `.research/ideas.md` | The ideas a search tried, with their scores |
 | `.research/literature.md` | What the literature search found |
-| `.research/analysis/` | Analysis and the list of numbers checked against the result files |
+| `.research/analysis/` | Analysis, and the numbers and figures checked against the result files |
+| `.research/drafts/<version>/` | The paper before and after each review |
 | `paper/main.pdf` | Paper |
 
 Internet Download Manager takes over PDFs, which leaves the Paper tab empty. Exclude `127.0.0.1` in IDM: Options > File types > the list of sites that are not downloaded automatically. Closing IDM is not enough because `IDMIntegrator64.exe` keeps running.
@@ -135,7 +137,14 @@ node --test workflows/research/lib.test.ts workflows/research/flow.test.ts
 
 `flow.test.ts` runs the whole workflow with scripted agents, without using any quota.
 
-A small study has run from plan to paper with Claude Haiku 5.5 and GPT-6-Luna, with its experiments on a Mac. Not yet tested against the real services: experiments on Colab and RunPod, Undermind search, and switching models when a quota really runs out. The Windows package made by `package.ts` has not been tried on Windows yet. The T3 Code mobile app has no research page yet.
+A small study has run from plan to paper with Claude Haiku 5.5 and GPT-6-Luna, with its experiments on a Mac. Not yet tested against the real services: experiments on Colab and RunPod, Undermind search, and switching models when a quota really runs out. The search for a better method, the further analyses, and the comparison of drafts have run only with scripted agents. The Windows package made by `package.ts` has not been tried on Windows yet. The T3 Code mobile app has no research page yet.
+
+## What comes from other projects
+
+Written anew for this workflow; no code was copied.
+
+- [AI Scientist v3](https://github.com/SakanaAI/AI-Scientist-v3): the search for a better method, repeating and taking apart the winner, further analyses of finished runs, and the record of where each figure comes from.
+- [PaperOrchestra](https://github.com/Ar9av/PaperOrchestra): the check for retracted papers, the hints about the paper's source, the reviewer who attacks the main claim, and comparing drafts.
 
 ## License
 

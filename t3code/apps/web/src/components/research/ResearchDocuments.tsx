@@ -23,6 +23,7 @@ function useDocumentNames(): Record<ResearchDocument, string> {
     memory: gt`Shared memory`,
     assessment: gt`Plan evaluation`,
     plan: gt`Experiment design`,
+    ideas: gt`Ideas tried`,
     literature: gt`Literature`,
     analysis: gt`Final analysis`,
   };

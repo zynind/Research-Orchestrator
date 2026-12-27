@@ -503,6 +503,65 @@ export async function poll(project: string, compute: Compute, id: string): Promi
     : { status: "running", detail: "" };
 }
 
+// ---------------------------------------------------------------- the search for a better method
+
+export type Search = {
+  readonly metric: string;
+  readonly higherIsBetter: boolean;
+  readonly baseline: string;
+};
+
+/**
+ * Ranks the ideas tried so far by the score in their own metrics file and writes .research/ideas.md.
+ * An idea wins only with a better score than the baseline, so `best` is the baseline until one does.
+ */
+export function leaderboard(
+  project: string,
+  { metric, higherIsBetter, baseline }: Search,
+  ideas: ReadonlyArray<{ readonly id: string; readonly hypothesis: string }>,
+): { readonly best: string; readonly baseline: number | null; readonly table: string } {
+  const score = (id: string) => {
+    const value = at(readJson(join(runDir(project, id), "metrics.json")), metric);
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  };
+  const start = score(baseline);
+  const rows = [{ id: baseline, hypothesis: "The baseline", score: start }].concat(
+    ideas.map((idea) => ({ ...idea, score: score(idea.id) })),
+  );
+  const sign = higherIsBetter ? 1 : -1;
+  const best = rows.reduce((leader, row) =>
+    row.score !== null && (leader.score === null || (row.score - leader.score) * sign > 0) ? row : leader,
+  );
+  const cell = (text: string) => text.replace(/\s+/g, " ").replaceAll("|", "\\|");
+  const table = [
+    `| Experiment | ${cell(metric)} (${higherIsBetter ? "higher" : "lower"} is better) | Idea |`,
+    "| --- | --- | --- |",
+    ...rows.map(
+      (row) =>
+        `| ${row.id}${row === best ? " (best)" : ""} | ${row.score ?? "no score"} | ${cell(row.hypothesis)} |`,
+    ),
+  ].join("\n");
+  writeFileSync(
+    memory(project, "ideas.md"),
+    `# Search for a better method\n\nThe coordinator ranks the ideas by their validation score and picks the best.\n\n${table}\n`,
+  );
+  return { best: best.id, baseline: start, table };
+}
+
+/** Splits proposed analyses into those whose files exist and those that would need new runs. */
+export function feasible<A extends { readonly files: ReadonlyArray<string> }>(
+  project: string,
+  analyses: ReadonlyArray<A>,
+  most: number,
+): { readonly accepted: ReadonlyArray<A>; readonly rejected: ReadonlyArray<A> } {
+  const possible = analyses.filter(
+    ({ files }) =>
+      files.length > 0 && files.every((file) => RESULT.test(file) && existsSync(join(project, file))),
+  );
+  const accepted = possible.slice(0, most);
+  return { accepted, rejected: analyses.filter((analysis) => !accepted.includes(analysis)) };
+}
+
 // ---------------------------------------------------------------- evidence
 
 /** Without xspace, TeX drops the space after a macro and prints "30seeds". */
@@ -512,6 +571,9 @@ const at = (value: unknown, path: string) =>
   path
     .split(".")
     .reduce<unknown>((inner, key) => (inner as Record<string, unknown> | null)?.[key], value);
+
+/** A file that an experiment or the analysis wrote. */
+const RESULT = /^(\.\/)?\.research\/(analysis|runs)\/(?!.*\.\.)/;
 
 /** The files that hold measured numbers. */
 const SOURCE = /^(\.\/)?\.research\/(analysis\/results\.json|runs\/[A-Za-z0-9_-]+\/metrics\.json)$/;
@@ -569,6 +631,110 @@ export function checkClaims(
   return problems;
 }
 
+/**
+ * Checks that .research/analysis/figures.json names, for every figure, the script that draws it and
+ * the result files it reads, so that no figure shows data nobody measured.
+ */
+export function checkFigures(project: string): ReadonlyArray<string> {
+  const folder = join(project, "paper", "figures");
+  const figures = existsSync(folder)
+    ? filesIn(folder)
+        .filter((file) => /\.(pdf|png|jpe?g)$/i.test(file))
+        .map((file) => `paper/figures/${file.replaceAll("\\", "/")}`)
+    : [];
+  if (figures.length === 0) return [];
+  const listed = readJson(memory(project, "analysis", "figures.json"));
+  if (!Array.isArray(listed)) return ["analysis/figures.json is missing or is not a JSON array."];
+  return figures.flatMap((figure) => {
+    const entry = listed.find(({ file } = {} as any) => String(file).replace(/^\.\//, "") === figure);
+    if (!entry) return [`${figure} is not listed in analysis/figures.json.`];
+    if (!entry.script || !existsSync(join(project, String(entry.script))))
+      return [`${figure}: its script ${entry.script ?? ""} does not exist.`];
+    // A drawing of the method shows no data.
+    if (entry.diagram === true) return [];
+    const sources: ReadonlyArray<unknown> = Array.isArray(entry.sources) ? entry.sources : [];
+    if (sources.length === 0) return [`${figure}: it names no result files as its sources.`];
+    return sources
+      .map(String)
+      .filter((source) => !RESULT.test(source) || !existsSync(join(project, source)))
+      .map((source) => `${figure}: its source ${source} is not a file in .research/runs or .research/analysis.`);
+  });
+}
+
+const paperSource = (project: string) => {
+  const paper = join(project, "paper");
+  return (existsSync(paper) ? filesIn(paper) : [])
+    .filter((file) => file.endsWith(".tex"))
+    .map((file) => ({ file, text: readFileSync(join(paper, file), "utf8").replace(/(?<!\\)%.*$/gm, "") }));
+};
+const citedKeys = (source: string) =>
+  new Set(
+    [...source.matchAll(/\\[a-zA-Z]*cite[a-zA-Z]*\*?(?:\[[^\]]*\])*\{([^}]+)\}/g)].flatMap((match) =>
+      match[1]!.split(",").map((key) => key.trim()),
+    ),
+  );
+
+/**
+ * What a program can see in the paper's source that a reader may object to. These are hints for the
+ * reviewer, not errors: a learning rate typed by hand is fine, a result typed by hand is not.
+ */
+export function lintPaper(project: string): ReadonlyArray<string> {
+  const files = paperSource(project).filter(({ file }) => file !== "numbers.tex");
+  const all = files.map(({ text }) => text).join("\n");
+  const lines = files.flatMap(({ file, text }) =>
+    text.split("\n").map((line, index) => ({ where: `${file}:${index + 1}`, line })),
+  );
+  // Layout lengths and the arguments of these commands are not statements.
+  const said = (line: string) =>
+    line
+      .replace(/\\(?:includegraphics|vspace|hspace|setlength|usepackage|documentclass|label|url|href|input|(?:page|auto|c|C|eq)?ref|[a-zA-Z]*cite[a-zA-Z]*)\*?(?:\[[^\]]*\])*(?:\{[^}]*\})+/g, " ")
+      .replace(/\d*\.?\d+\s*(?:\\(?:text|line|column)width|pt|em|ex|cm|mm|in)\b/g, " ");
+  const typed = lines.flatMap(({ where, line }) => {
+    const numbers = said(line).match(/(?<![\w.])\d+(?:\.\d+)?\s*\\%|(?<![\w.])\d+\.\d+(?![\w.])/g);
+    return numbers ? [`${where}: typed by hand, a result must use its \\res macro: ${numbers.join(", ")}`] : [];
+  });
+  const surprise = lines
+    .filter(({ line }) => /surprising|unexpected/i.test(line) && !/\\[a-zA-Z]*cite/.test(line))
+    .map(({ where }) => `${where}: calls a finding surprising without a source for what was expected`);
+  const rules = lines
+    .filter(({ line }) => /\\hline|\\begin\{tabular[x*]?\}[^\n]*\|/.test(line))
+    .map(({ where }) => `${where}: a table with boxed lines; booktabs rules read better`);
+  const labels = [...all.matchAll(/\\label\{((?:fig|tab)[^}]*)\}/g)].map((match) => match[1]!);
+  const mentioned = new Set(
+    [...all.matchAll(/\\[a-zA-Z]*ref\*?\{([^}]+)\}/g)].flatMap((match) => match[1]!.split(",").map((key) => key.trim())),
+  );
+  const figures = join(project, "paper", "figures");
+  const bib = join(project, "paper", "refs.bib");
+  const cited = citedKeys(all);
+  return [
+    ...typed.slice(0, 40),
+    ...surprise,
+    ...rules,
+    ...labels.filter((label) => !mentioned.has(label)).map((label) => `${label}: never mentioned in the text`),
+    ...(existsSync(figures) ? filesIn(figures) : [])
+      .filter((file) => file.endsWith(".pdf") && !all.includes(file.replaceAll("\\", "/").replace(/\.pdf$/, "")))
+      .map((file) => `figures/${file}: made but not in the paper`),
+    ...(existsSync(bib) ? bibEntries(readFileSync(bib, "utf8")) : [])
+      .filter(({ key }) => !cited.has(key))
+      .map(({ key }) => `${key}: in refs.bib but never cited`),
+  ];
+}
+
+/** Keeps a copy of the paper's sources, named by their content, so that a revision can be compared. */
+export function keepDraft(project: string): string {
+  const paper = join(project, "paper");
+  const files = paperSource(project).map(({ file }) => file).concat(existsSync(join(paper, "refs.bib")) ? "refs.bib" : []);
+  const version = sha256(
+    files.map((file) => `${file} ${sha256(readFileSync(join(paper, file)))}`).join("\n"),
+  ).slice(0, 12);
+  const copy = memory(project, "drafts", version);
+  for (const file of files) {
+    mkdirSync(dirname(join(copy, file)), { recursive: true });
+    copyFileSync(join(paper, file), join(copy, file));
+  }
+  return version;
+}
+
 const words = (title: string) =>
   new Set(
     title
@@ -609,7 +775,26 @@ export function bibEntries(bib: string) {
     });
 }
 
-async function publishedTitle(entry: ReturnType<typeof bibEntries>[number]) {
+/** The DOI of the work with exactly this title. A search always finds something, so near is not enough. */
+async function findDoi(title: string): Promise<string | null> {
+  const wanted = words(title);
+  if (wanted.size < 4) return null;
+  const query = new URLSearchParams({ "query.bibliographic": title, rows: "3", select: "title,DOI" });
+  const response = await fetch(`https://api.crossref.org/works?${query}`, { signal: AbortSignal.timeout(20_000) });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const { message } = (await response.json()) as {
+    message?: { items?: ReadonlyArray<{ DOI: string; title?: ReadonlyArray<string> }> };
+  };
+  const found = message?.items?.find((item) => {
+    const got = words(item.title?.[0] ?? "");
+    return got.size === wanted.size && [...wanted].every((word) => got.has(word));
+  });
+  return found?.DOI ?? null;
+}
+
+async function published(
+  entry: ReturnType<typeof bibEntries>[number],
+): Promise<{ readonly title: string; readonly retracted?: string | undefined } | null> {
   const arxiv =
     /(\d{4}\.\d{4,5})/.exec(entry.eprint ?? "")?.[1] ??
     /arxiv[./](?:abs\/|pdf\/)?(\d{4}\.\d{4,5})/i.exec(`${entry.doi ?? ""} ${entry.url ?? ""}`)?.[1];
@@ -621,27 +806,27 @@ async function publishedTitle(entry: ReturnType<typeof bibEntries>[number]) {
       : `https://api.crossref.org/works/${encodeURIComponent(doi!)}`,
     { signal: AbortSignal.timeout(20_000) },
   );
-  if (response.status === 404) return "";
+  if (response.status === 404) return { title: "" };
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  if (arxiv) return /<entry>[\s\S]*?<title>([\s\S]*?)<\/title>/.exec(await response.text())?.[1] ?? "";
-  const work = (await response.json()) as { message?: { title?: ReadonlyArray<string> } };
-  return work.message?.title?.[0] ?? "";
+  if (arxiv) return { title: /<entry>[\s\S]*?<title>([\s\S]*?)<\/title>/.exec(await response.text())?.[1] ?? "" };
+  const { message } = (await response.json()) as {
+    message?: {
+      title?: ReadonlyArray<string>;
+      "updated-by"?: ReadonlyArray<{ readonly type: string; readonly DOI: string }>;
+    };
+  };
+  return {
+    title: message?.title?.[0] ?? "",
+    retracted: message?.["updated-by"]?.find(({ type }) => ["retraction", "withdrawal", "removal"].includes(type))?.DOI,
+  };
 }
 
-/** Checks that every cited key exists and that its DOI or arXiv id carries the cited title. */
+/** Checks that every cited key exists, that its DOI or arXiv id carries the cited title, and that it still stands. */
 export async function checkCitations(
   project: string,
 ): Promise<{ readonly problems: ReadonlyArray<string>; readonly unchecked: ReadonlyArray<string> }> {
   const paper = join(project, "paper");
-  const source = filesIn(paper)
-    .filter((file) => file.endsWith(".tex"))
-    .map((file) => readFileSync(join(paper, file), "utf8").replace(/(?<!\\)%.*$/gm, ""))
-    .join("\n");
-  const cited = new Set(
-    [...source.matchAll(/\\[a-zA-Z]*cite[a-zA-Z]*\*?(?:\[[^\]]*\])*\{([^}]+)\}/g)].flatMap((match) =>
-      match[1]!.split(",").map((key) => key.trim()),
-    ),
-  );
+  const cited = citedKeys(paperSource(project).map(({ text }) => text).join("\n"));
   const bib = join(paper, "refs.bib");
   const entries = existsSync(bib) ? bibEntries(readFileSync(bib, "utf8")) : [];
   const problems = [...cited]
@@ -651,11 +836,16 @@ export async function checkCitations(
   const unchecked: string[] = [];
   for (const entry of entries.filter((candidate) => cited.has(candidate.key))) {
     try {
-      const title = await publishedTitle(entry);
-      if (title === null) unchecked.push(`${entry.key}: has neither a DOI nor an arXiv id.`);
-      else if (title === "") problems.push(`${entry.key}: its DOI or arXiv id does not exist.`);
-      else if (!sameTitle(title, entry.title))
-        problems.push(`${entry.key}: its identifier belongs to "${title.trim()}".`);
+      const work = await published(entry);
+      if (work === null) {
+        const doi = await findDoi(entry.title);
+        if (doi) problems.push(`${entry.key}: has no DOI. Add doi = {${doi}} if that is this work.`);
+        else unchecked.push(`${entry.key}: has neither a DOI nor an arXiv id.`);
+      } else if (work.title === "") problems.push(`${entry.key}: its DOI or arXiv id does not exist.`);
+      else if (!sameTitle(work.title, entry.title))
+        problems.push(`${entry.key}: its identifier belongs to "${work.title.trim()}".`);
+      else if (work.retracted)
+        problems.push(`${entry.key}: was retracted (https://doi.org/${work.retracted}). Do not rely on it.`);
     } catch (error) {
       unchecked.push(`${entry.key}: lookup failed (${error instanceof Error ? error.message : error}).`);
     }
@@ -694,7 +884,8 @@ for name in sys.argv[2:]:
 
 /**
  * Writes the paper's pages and its figures as images to .research/preview/, with the lines that
- * run into the margin in layout.txt. Returns why it could not, or "" when it did.
+ * run into the margin in layout.txt and hints about the source in lint.txt. Returns why it could
+ * not, or "" when it did.
  */
 export async function preview(project: string): Promise<string> {
   const out = memory(project, "preview");
@@ -712,6 +903,7 @@ export async function preview(project: string): Promise<string> {
       join(out, "layout.txt"),
       readFileSync(log, "utf8").match(/^Overfull \\hbox .*$/gm)?.join("\n") ?? "Every line fits.",
     );
+  writeFileSync(join(out, "lint.txt"), lintPaper(project).join("\n") || "Nothing found.");
   if (pdfs.length === 0) return "There is no PDF yet.";
   const { code, output } = await exec(
     "uv",

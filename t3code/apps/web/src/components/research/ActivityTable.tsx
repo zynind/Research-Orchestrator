@@ -8,7 +8,13 @@ import { formatShortTimestamp, formatUpcomingTimestamp } from "../../timestampFo
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
 import { useWorkName } from "./AgentChat";
 import { AgentIcon, useAgentProviders } from "./AgentIcon";
-import { agentWork, modelLabel, researchActivity, type Activity } from "./research.logic";
+import {
+  agentWork,
+  modelLabel,
+  researchActivity,
+  type Activity,
+  type ActivityWork,
+} from "./research.logic";
 
 const dayFormat = new Intl.DateTimeFormat("en", { weekday: "long", day: "numeric", month: "long" });
 
@@ -24,6 +30,7 @@ function useAgentActivity() {
     "implement/pipeline": gt`Write the code: training and evaluation`,
     analyst: gt`Read the plan and the results`,
     "analyze/pilot": gt`Analyze the pilot results`,
+    "further-analyses": gt`Propose further analyses of the finished runs`,
     "final-analysis": gt`Write the final analysis`,
     literature: gt`Search and read the literature`,
     paper: gt`Write the paper`,
@@ -45,13 +52,22 @@ function useAgentActivity() {
         return gt`Check which results the code changes affect`;
       case "review":
         return gt`Review: ${{ work }}`;
+      case "drafts":
+        return gt`Compare the paper with the draft before its review`;
+      case "restore":
+        return gt`Bring back what the revision of the paper lost`;
       case "fix":
         return gt`Fix the problems found: ${{ work }}`;
       case "again":
         return again[of] ?? nameOf(of, false);
       case "work":
         return (
-          works[of] ?? (of.startsWith("analyze/") ? gt`Analyze the results` : nameOf(of, false))
+          works[of] ??
+          (of.startsWith("analyze/")
+            ? gt`Analyze the results`
+            : of.startsWith("explore/")
+              ? gt`Propose and implement an idea for a better method`
+              : nameOf(of, false))
         );
     }
   };
@@ -65,12 +81,16 @@ function useWorkText(environmentId: EnvironmentId) {
     environmentId,
     (settings) => settings.timestampFormat,
   );
+  const agentText = (work: Extract<ActivityWork, { step: string }>) =>
+    work.ownWork
+      ? gt`${{ work: agentActivity(work.step) }} (its own work: no other agent was available)`
+      : agentActivity(work.step);
   return ({ work }: Activity): string => {
     switch (work.type) {
       case "agent":
-        return agentActivity(work.step);
+        return agentText(work);
       case "tookOver":
-        return gt`Take over the unfinished task: ${{ work: agentActivity(work.step) }}`;
+        return gt`Take over the unfinished task: ${{ work: agentText(work) }}`;
       case "limit":
         return work.resumesAt === null
           ? gt`Usage limit reached`

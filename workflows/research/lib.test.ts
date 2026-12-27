@@ -150,6 +150,68 @@ test("citations are checked against Crossref and arXiv", async () => {
   assert.match(problems.join("\n"), /absent: cited but absent[\s\S]*wrong: its identifier belongs to "Attention/);
 });
 
+test("a retracted paper is reported, and a missing DOI is found by its exact title", async () => {
+  const dir = project();
+  mkdirSync(join(dir, "paper"));
+  writeFileSync(join(dir, "paper/main.tex"), "\\cite{mmr,momenta,invented}");
+  writeFileSync(
+    join(dir, "paper/refs.bib"),
+    `@article{mmr, title={Ileal-lymphoid-nodular hyperplasia, non-specific colitis, and pervasive developmental disorder in children}, doi={10.1016/S0140-6736(97)11096-0}}
+@inproceedings{momenta, title={{MOMENTA}: A Multimodal Framework for Detecting Harmful Memes and Their Targets}}
+@article{invented, title={A Completely Invented Study of Indonesian Meme Topics With Transformers}}`,
+  );
+  const { problems, unchecked } = await lib.checkCitations(dir);
+  assert.equal(problems.length, 2, problems.join("\n"));
+  assert.match(problems[0]!, /mmr: was retracted \(https:\/\/doi\.org\/10\.1016/);
+  assert.match(problems[1]!, /momenta: has no DOI\. Add doi = \{10\.18653\/v1\/2021\.findings-emnlp\.379\}/);
+  assert.match(unchecked.join(), /^invented: has neither/);
+});
+
+test("every figure names its script and the results it shows", () => {
+  const dir = project();
+  assert.deepEqual(lib.checkFigures(dir), [], "a study without figures has nothing to name");
+  for (const folder of ["paper/figures", ".research/analysis", "analysis"]) mkdirSync(join(dir, folder), { recursive: true });
+  for (const file of ["paper/figures/f1.pdf", "analysis/plot.py", ".research/analysis/results.json"]) writeFileSync(join(dir, file), "{}");
+  const write = (entry: object) =>
+    writeFileSync(join(dir, ".research/analysis/figures.json"), JSON.stringify([{ file: "paper/figures/f1.pdf", ...entry }]));
+  assert.match(lib.checkFigures(dir)[0]!, /figures\.json is missing/);
+  write({ script: "analysis/gone.py", sources: [".research/analysis/results.json"] });
+  assert.match(lib.checkFigures(dir)[0]!, /script analysis\/gone\.py does not exist/);
+  write({ script: "analysis/plot.py", sources: [] });
+  assert.match(lib.checkFigures(dir)[0]!, /names no result files/);
+  write({ script: "analysis/plot.py", sources: ["analysis/plot.py", ".research/runs/../../secret"] });
+  assert.equal(lib.checkFigures(dir).length, 2);
+  write({ script: "analysis/plot.py", sources: [".research/analysis/results.json"] });
+  assert.deepEqual(lib.checkFigures(dir), []);
+  write({ script: "analysis/plot.py", diagram: true });
+  assert.deepEqual(lib.checkFigures(dir), []);
+});
+
+test("the source of the paper is searched for what a reviewer should judge", () => {
+  const dir = project();
+  mkdirSync(join(dir, "paper/figures"), { recursive: true });
+  writeFileSync(join(dir, "paper/figures/unused.pdf"), "");
+  writeFileSync(join(dir, "paper/numbers.tex"), "\\newcommand{\\resF}{0.81}");
+  writeFileSync(join(dir, "paper/refs.bib"), "@misc{used, title={U}}\n@misc{idle, title={I}}");
+  writeFileSync(
+    join(dir, "paper/main.tex"),
+    [
+      "\\includegraphics[width=0.8\\linewidth]{figures/f1.pdf}\\label{fig:one}",
+      "We reach \\resF{} macro-F1 \\citep[Table 1.2]{used}. % was 0.79",
+      "The baseline reaches 0.79, or 12.5\\% less.",
+      "Surprisingly, it fails.",
+      "\\label{tab:main} See Table~\\ref{tab:main}.",
+    ].join("\n"),
+  );
+  assert.deepEqual(lib.lintPaper(dir), [
+    "main.tex:3: typed by hand, a result must use its \\res macro: 0.79, 12.5\\%",
+    "main.tex:4: calls a finding surprising without a source for what was expected",
+    "fig:one: never mentioned in the text",
+    "figures/unused.pdf: made but not in the paper",
+    "idle: in refs.bib but never cited",
+  ]);
+});
+
 test("the paper compiles, and an undefined citation is reported", async () => {
   const dir = project();
   mkdirSync(join(dir, "paper"));

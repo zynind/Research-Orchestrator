@@ -53,6 +53,7 @@ const work = { summary: "ok", decisions: [], next: "go" };
 const experiment = (id: string, phase: string, mode = "ok") => ({
   id, phase, purpose: id, command: `node job.cjs ${mode}`, maxHours: 0.01,
 });
+const noSearch = { ideas: 0, goal: "", baseline: "", metric: "", higherIsBetter: true };
 const decide = (decision: string, more: object = {}) => ({
   ...work, decision, question: "", experiments: [], drop: [], ...more,
 });
@@ -70,7 +71,7 @@ async function play(options: {
     join(dir, "job.cjs"),
     `const fs=require("node:fs"),d=process.env.RESEARCH_RUN_DIR;fs.appendFileSync(d+"/starts","x");
 if(process.argv[2]==="broken"&&!fs.existsSync("fixed"))throw new Error("bug");
-fs.writeFileSync(d+"/metrics.json",'{"acc":0.5}');`,
+fs.writeFileSync(d+"/metrics.json",JSON.stringify({acc:Number(process.argv[3]||0.5)}));`,
   );
   world = {
     dir, names: new Set(), briefs: {}, asked: {}, turns: [],
@@ -88,7 +89,9 @@ fs.writeFileSync(d+"/metrics.json",'{"acc":0.5}');`,
       if (name.endsWith("/compare")) return { summary: "same", invalid: [] };
       if (name.startsWith("assess")) return { title: "Study", ...work, ready: true, missing: [] };
       if (name.startsWith("design"))
-        return { ...work, experiments: [experiment("p", "pilot"), experiment("m", "main", options.main)] };
+        return { ...work, experiments: [experiment("p", "pilot"), experiment("m", "main", options.main)], search: noSearch };
+      if (name === "further-analyses") return { ...work, analyses: [] };
+      if (name.endsWith("/drafts")) return { summary: "as good", lost: [] };
       if (/^analyze\/pilot(\/\d+)?$/.test(name)) return decide("proceed");
       if (name.startsWith("analyze/")) return decide("finish");
       if (name === "final-analysis") {
@@ -291,4 +294,80 @@ test("Colab without its tools ends as failed experiments, not as invented result
     answers: { "claims/unresolved/5": ["Stop"] },
   });
   assert.match(readFileSync(join(dir, ".research/STATE.md"), "utf8"), /m: failed \(No readable metrics.json/);
+});
+
+/** A study whose design asks for a search with these scores, one per idea. */
+const searching = (scores: ReadonlyArray<number>, search: object = {}) => ({
+  design: {
+    ...work,
+    experiments: [experiment("p", "pilot"), experiment("m", "main")],
+    search: { ideas: scores.length, goal: "Beat p", baseline: "p", metric: "acc", higherIsBetter: true, ...search },
+  },
+  ...Object.fromEntries(
+    scores.map((score, index) => [
+      `explore/${index + 1}`,
+      // Every idea claims the same id and to be a main experiment; the program decides both.
+      { ...work, hypothesis: `Guess ${index + 1}`, experiments: [experiment("mine", "main", `ok ${score}`)] },
+    ]),
+  ),
+});
+
+test("a search tries ideas in turn, and the program picks the best score", async () => {
+  const { result, starts, briefs, dir, asked } = await play({ agents: searching([0.6, 0.8, 0.7]) });
+  assert.ok(existsSync(result.pdf), String(result));
+  assert.deepEqual([1, 2, 3].map((round) => starts(`idea-${round}`)), [1, 1, 1]);
+  assert.equal(starts("mine"), 0);
+  assert.match(briefs["explore/2"], /\| idea-1 \(best\) \| 0\.6 \| Guess 1 \|/);
+  assert.match(briefs["analyze/pilot"], /picked idea-2 by its validation score/);
+  assert.match(readFileSync(join(dir, ".research/ideas.md"), "utf8"), /idea-2 \(best\) \| 0\.8/);
+  assert.match(asked["approve-design/1"].data.body, /Up to 3 ideas/);
+});
+
+test("a search that finds nothing better says so, also when lower is better", async () => {
+  const { briefs, dir } = await play({ agents: searching([0.6, 0.7], { higherIsBetter: false }) });
+  assert.match(briefs["analyze/pilot"], /None beat p/);
+  assert.match(readFileSync(join(dir, ".research/ideas.md"), "utf8"), /\| p \(best\) \| 0\.5/);
+});
+
+test("a search without a score to beat does not start", async () => {
+  const { result, briefs, names } = await play({ agents: searching([0.6], { metric: "val.f1" }) });
+  assert.ok(existsSync(result.pdf), String(result));
+  assert.ok(!names.has("explore/1"));
+  assert.match(briefs["analyze/pilot"], /p has no number at val\.f1/);
+});
+
+test("further analyses are carried out only when their files exist", async () => {
+  const analysis = (question: string, file: string) => ({ question, method: "count", files: [file] });
+  const { briefs, dir } = await play({
+    agents: {
+      "further-analyses": {
+        ...work,
+        analyses: [analysis("Errors per class?", ".research/runs/m/metrics.json"), analysis("Attention maps?", ".research/runs/m/attention.npy")],
+      },
+    },
+  });
+  assert.match(briefs["final-analysis"], /Errors per class\?/);
+  assert.doesNotMatch(briefs["final-analysis"], /Attention maps/);
+  assert.match(readFileSync(join(dir, ".research/STATE.md"), "utf8"), /Not possible with the files[\s\S]*Attention maps/);
+});
+
+test("what a revision of the paper lost is brought back", async () => {
+  const minor = { complete: true, verdict: "approved", summary: "ok", issues: [{ severity: "minor", problem: "Long", evidence: "x:1", fix: "y" }] };
+  const { result, briefs, names, dir } = await play({
+    agents: {
+      "paper/review/1": minor,
+      "paper/fix/1": (dir: string) => {
+        const file = join(dir, "paper/main.tex");
+        writeFileSync(file, readFileSync(file, "utf8").replace("\\resAcc", "Shorter. \\resAcc"));
+        return work;
+      },
+      "paper/drafts": { summary: "one loss", lost: ["The limitation about one dataset is gone."] },
+    },
+  });
+  assert.ok(existsSync(result.pdf), String(result));
+  const [, before, after] = /drafts\/(\w{12})\/[\s\S]*drafts\/(\w{12})\//.exec(briefs["paper/drafts"])!;
+  assert.notEqual(before, after);
+  assert.doesNotMatch(readFileSync(join(dir, `.research/drafts/${before}/main.tex`), "utf8"), /Shorter/);
+  assert.match(briefs["paper/restore"], /limitation about one dataset/);
+  assert.ok(names.has("paper/restored/compile/check/1"), "the restored paper is checked again");
 });

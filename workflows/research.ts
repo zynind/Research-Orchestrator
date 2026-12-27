@@ -35,7 +35,40 @@ const Experiment = Schema.Struct({
   command: Schema.String,
   maxHours: Schema.Number,
 });
-const Design = Schema.Struct({ ...Report, experiments: Schema.Array(Experiment) });
+const Design = Schema.Struct({
+  ...Report,
+  experiments: Schema.Array(Experiment),
+  /** The search for a better method that the study asks for. ideas is 0 when it asks for none. */
+  search: Schema.Struct({
+    ideas: Schema.Number,
+    goal: Schema.String,
+    baseline: Schema.String,
+    metric: Schema.String,
+    higherIsBetter: Schema.Boolean,
+  }),
+});
+const Idea = Schema.Struct({
+  ...Report,
+  hypothesis: Schema.String,
+  /** The one experiment that tests the idea; empty when no idea is worth its cost any more. */
+  experiments: Schema.Array(Experiment),
+});
+const Ranking = Schema.Struct({
+  best: Schema.String,
+  baseline: Schema.NullOr(Schema.Number),
+  table: Schema.String,
+});
+const FurtherAnalysis = Schema.Struct({
+  question: Schema.String,
+  method: Schema.String,
+  files: Schema.Array(Schema.String),
+});
+const FurtherAnalyses = Schema.Struct({ ...Report, analyses: Schema.Array(FurtherAnalysis) });
+const Selection = Schema.Struct({
+  accepted: Schema.Array(FurtherAnalysis),
+  rejected: Schema.Array(FurtherAnalysis),
+});
+const DraftComparison = Schema.Struct({ summary: Schema.String, lost: Schema.Array(Schema.String) });
 const Review = Schema.Struct({
   /** Whether the reviewer got through every check it was given. */
   complete: Schema.Boolean,
@@ -84,7 +117,9 @@ const common = (project: string) => `You are one of several agents working on th
 - Never invent data, results, or references. If something is missing, say so in your result.
 - Keep the original input files unchanged.
 - Metrics, results, predictions and logs can be large and would fill your context. Never print or read one whole: take the numbers you need with a short script.
-- Do not start experiments that take longer than 10 minutes. The coordinator runs those.`;
+- Do not start experiments that take longer than 10 minutes. The coordinator runs those.
+- A download must continue where it stopped when it is started again, and must give up and retry when no data arrives for a minute. Check the size or checksum of the file before you use it.
+- Stop only processes you started yourself, by their process id. Never stop one by its name (pkill, killall): the person and the coordinator run programs on this computer too.`;
 
 const RULES = `Each experiment has an id (letters, digits, - and _), a phase (pilot or main), its purpose, one shell command that runs from the project folder, and maxHours, a hard time limit.
 
@@ -166,6 +201,9 @@ const COMPUTE = {
 /** Waits between looks at a running experiment; the last one repeats. */
 const POLLS = ["5 seconds", "15 seconds", "30 seconds", "1 minute", "2 minutes", "5 minutes", "10 minutes"];
 const FIXES = 2;
+/** The most ideas a search tries, and the most further analyses of finished runs. */
+const IDEAS = 8;
+const ANALYSES = 4;
 
 const run = <A>(work: () => A | Promise<A>) =>
   Effect.tryPromise({
@@ -179,7 +217,7 @@ workflow(
   "research",
   {
     // Raise it when a question's choices change: a run already waiting would refuse every answer.
-    version: 7,
+    version: 8,
     payload: Schema.Struct({
       /** Absolute path of the project folder. It holds at least the research plan. */
       project: Schema.String,
@@ -604,6 +642,7 @@ workflow(
         "Turn the plan and .research/assessment.md into an experiment design. Write .research/plan.md: hypotheses, data splits, conditions, baselines, metrics, seeds, statistical tests, and the rule that decides each hypothesis. Fix these rules now, before any result exists. Keep what the person's plan specifies; list every deviation as a decision with its reason. Keep the number of seeds and conditions from the plan unless the plan cannot answer its question with them.",
         COMPUTE[compute.kind],
         "When the study proposes a method with several parts, include one experiment without each part that matters, so that the paper can say what each contributes. When it does not, leave this out.",
+        `search is for a study that asks to find or improve a method, not for one that compares methods its plan already names. For such a study, set ideas to how many ideas to try (at most ${IDEAS}), goal to what a better method must achieve, baseline to the id of the pilot experiment it has to beat, metric to the dot-separated path of the deciding validation score in metrics.json, and higherIsBetter. Agents then propose and test one idea after another after the pilot, and the coordinator picks the best score. Otherwise set ideas to 0 and leave the texts empty. Never add a search that the plan or the person does not ask for.`,
         "Start with a small pilot that can show early whether the idea and the code work. The code does not exist yet, so choose the commands that the next agent will implement.",
         RULES,
       ),
@@ -621,6 +660,7 @@ workflow(
         "Comparisons are fair: the same data, tuning budget, and seeds for each condition.",
         "Metrics and tests fit the data, and the decision rules are fixed before any result.",
         "The experiments fit the available compute and time.",
+        "A search for a better method is there only if the plan or the person asks for one, and it is decided on validation data.",
       ],
       Design,
       design.value,
@@ -634,6 +674,9 @@ workflow(
           plan.summary,
           round === 1 ? part("Not settled with the reviewer", unsettled) : "",
           experimentsPart("Experiments", plan.experiments),
+          plan.search.ideas > 0
+            ? `**Search for a better method**\n\nUp to ${Math.min(plan.search.ideas, IDEAS)} ideas after the pilot, each with one experiment. Goal: ${plan.search.goal}`
+            : "",
           "All decisions are in the shared memory, under Documents.",
         ),
       );
@@ -660,6 +703,9 @@ workflow(
             ? brief(
                 "You will implement the experiments in .research/plan.md in three parts: the data, the methods, and the pipeline. Another agent reviews each part before you start the next. Reuse code that is already in this folder. Pin the dependency versions.",
                 `In the end exactly these commands must work:\n${JSON.stringify(plan.experiments, null, 2)}`,
+                plan.search.ideas > 0
+                  ? `Other agents will then try ideas against ${plan.search.baseline}. Its metrics.json must hold the validation score as a number at ${plan.search.metric}.`
+                  : "",
                 RULES,
                 COMPUTE[compute.kind],
                 task,
@@ -725,6 +771,79 @@ ${RULES}`,
       plan.experiments.filter((experiment) => experiment.phase === "pilot"),
       coder,
     );
+
+    /**
+     * Has an agent propose and test one idea after another against the baseline. The program ranks
+     * them by validation score, so no agent picks its own idea. Returns what the analyst must know.
+     */
+    const explore = Effect.fn(function* (search: typeof Design.Type["search"]) {
+      const ideas: Array<{ id: string; hypothesis: string }> = [];
+      const rank = (key: string) =>
+        step(`explore/${key}`, { returns: Ranking }, run(() => lib.leaderboard(project, search, ideas)));
+      let ranking = yield* rank("baseline");
+      if (ranking.baseline === null) {
+        const reason = `The search for a better method did not run: ${search.baseline} has no number at ${search.metric} in its metrics.json.`;
+        yield* remember("explore", "Search for a better method", {
+          summary: reason,
+          decisions: [reason],
+          next: "Analyze the pilot.",
+        });
+        return `\n\n${reason} Say so in your summary.`;
+      }
+      let scout: any;
+      const rules = (id: string) =>
+        `Propose the idea that is most likely to help now, implement it, and submit it as the only entry of experiments, with the id ${id}. The coordinator runs it and ranks it.
+
+- Change one thing at a time, with a reason that can turn out wrong: put it in hypothesis, in one sentence.
+- Do not repeat an idea, and learn from those that failed.
+- Add the idea as a new option of the code. The baseline and earlier ideas must keep giving the same results.
+- Its metrics.json must hold the validation score at ${search.metric}, computed exactly as for the baseline. It must not touch the test data.
+- Submit no experiments when no idea is worth its cost any more, and say why.`;
+      for (let round = 1; round <= Math.min(search.ideas, IDEAS); round++) {
+        const id = `idea-${round}`;
+        const idea = yield* agent(`explore/${round}`, {
+          ...(scout === undefined
+            ? { ...options, title: "Research: search for a better method" }
+            : { thread: scout, timeout: options.timeout }),
+          brief:
+            scout === undefined
+              ? brief(
+                  `Search for a better method in this study. Goal: ${search.goal}\nIt has to beat the experiment ${search.baseline}, which scored ${ranking.baseline}. Read .research/plan.md, the code, and the results of the pilot. Look up how others solved this before you decide.`,
+                  rules(id),
+                  RULES,
+                  COMPUTE[compute.kind],
+                )
+              : `The ideas so far:\n\n${ranking.table}\n\n${rules(id)}`,
+          returns: Idea,
+        });
+        scout = idea.thread;
+        const [experiment] = idea.value.experiments;
+        if (experiment === undefined) break;
+        ideas.push({ id, hypothesis: idea.value.hypothesis });
+        // The program names it, so that two ideas never share a result.
+        yield* batch(`explore/${round}/run`, [{ ...experiment, id, phase: "pilot" }], scout);
+        ranking = yield* rank(`${round}/rank`);
+      }
+      // A reviewer looks at all the new code, and what its fixes make wrong runs again.
+      if (ideas.length > 0) yield* settleCode("explore", scout);
+      ranking = yield* rank("result");
+      const found = ranking.best !== search.baseline;
+      yield* remember("explore", "Search for a better method", {
+        summary: `${ideas.length} ideas were tried.\n\n${ranking.table}`,
+        decisions: [
+          found
+            ? `${ranking.best} has the best validation score, so it is the method this study continues with.`
+            : `No idea beat ${search.baseline} on the validation data. The study reports that.`,
+        ],
+        next: "Analyze the pilot and the search.",
+      });
+      return `\n\nA search for a better method tried ${ideas.length} ideas, listed in .research/ideas.md. ${
+        found
+          ? `The coordinator picked ${ranking.best} by its validation score. That score is too good by selection, so only new runs can confirm it. Decide add_experiments with main experiments for ${ranking.best} and ${search.baseline} on the test data, with every seed of the plan, and for ${ranking.best} without each part that is new in it. Leave out those the plan already has.`
+          : `None beat ${search.baseline}. That is a result: report it with every idea that was tried, and do not present one of them as an improvement.`
+      }`;
+    });
+
     const plannedMain = ({ drop }: typeof Analysis.Type) => {
       const main = plan.experiments.filter((experiment) => experiment.phase === "main");
       return {
@@ -736,7 +855,7 @@ ${RULES}`,
     const answered = (question: string, reason: string) =>
       `\n\nYou asked the person: ${question}\nTheir answer: ${reason}\nFollow it. If it asks for more experiments, decide add_experiments and list them.`;
     let latest: typeof Analysis.Type;
-    let note = "";
+    let note: string = plan.search.ideas > 0 ? yield* explore(plan.search) : "";
     for (let round = 1; ; round++) {
       const nth = round === 1 ? "" : `/${round}`;
       latest = yield* analyze(
@@ -837,13 +956,50 @@ ${RULES}`,
       }
     }
 
-    // 5. Final analysis. Every number the paper may use is checked against a result file.
+    // 5. Final analysis. Another provider's model proposes what else the finished runs can tell.
+    const proposed = yield* agent("further-analyses", {
+      ...options,
+      title: "Research: further analyses",
+      reviewOf: analyst,
+      reviewTurn: reviews++,
+      brief: brief(
+        `The experiments of this study are over. Propose up to ${ANALYSES} further analyses that would explain the results or test how far they hold, the most useful first. Read .research/plan.md, .research/STATE.md, .research/analysis/results.json, and which files the runs left.`,
+        `- An analysis uses only files that exist in .research/runs/ and .research/analysis/. It trains nothing and runs no experiment again.
+- Good ones look at where and why the methods fail: errors per class or group, agreement between methods, calibration, sensitivity to a threshold or seed, or examples that all methods get wrong.
+- Leave out what .research/analysis/results.json already holds, and whatever would not change what the paper can say.
+- files lists every file the analysis reads, as paths from the project folder. The coordinator drops an analysis when one is missing.
+- Do not carry them out, and change no project file. Submit an empty list when nothing is worth it.`,
+      ),
+      returns: FurtherAnalyses,
+    });
+    const further = yield* step(
+      "further-analyses/select",
+      { returns: Selection },
+      run(() => lib.feasible(project, proposed.value.analyses, ANALYSES)),
+    );
+    yield* remember("further-analyses", "Further analyses", {
+      summary: page(
+        proposed.value.summary,
+        part("To carry out", further.accepted.map(({ question }) => question)),
+        part("Not possible with the files there are, or too many", further.rejected.map(({ question }) => question)),
+      ),
+      decisions: proposed.value.decisions,
+      next: "Write the final analysis.",
+    });
+
+    // Every number the paper may use is checked against a result file.
     const CLAIMS =
       'Write .research/analysis/claims.json: a JSON array with one entry for each number the paper will report: {"macro": letters only, "text": what it means, "value": the number as printed, "digits": decimals printed, "scale": 100 to print a fraction as a percentage, otherwise 1, "source": ".research/analysis/results.json" or ".research/runs/<id>/metrics.json", "path": dot-separated path to the number in that file}. The coordinator checks each value against its source and turns it into the LaTeX macro \\res<macro>.';
+    const FIGURES =
+      'Write .research/analysis/figures.json: a JSON array with one entry for each file in paper/figures/: {"file": "paper/figures/<name>.pdf", "script": the script that draws it, "sources": [the files in .research/runs/ or .research/analysis/ it reads], "diagram": true only for a drawing that shows no data}. A script reads its numbers from those files and holds none itself.';
     const final = yield* agent("final-analysis", {
       thread: analyst,
       timeout: options.timeout,
-      brief: `Experiments are over. Write the final analysis to .research/analysis/final.md: the answer to each hypothesis with effect sizes and uncertainty, an error analysis, limitations, and threats to validity. Keep planned tests and exploratory findings apart. Create the figures with a script and save them as PDF in paper/figures/, sized for a paper column and readable in print. Then turn each into an image, look at it, and correct what is cut off, overlapping, or too small. Save the training curves and predictions of the runs as figures where they help to explain a result.\n\n${CLAIMS}`,
+      brief: `Experiments are over. Write the final analysis to .research/analysis/final.md: the answer to each hypothesis with effect sizes and uncertainty, an error analysis, limitations, and threats to validity. Keep planned tests and exploratory findings apart. Create the figures with a script and save them as PDF in paper/figures/, sized for a paper column and readable in print. Then turn each into an image, look at it, and correct what is cut off, overlapping, or too small. Save the training curves and predictions of the runs as figures where they help to explain a result.${
+        further.accepted.length === 0
+          ? ""
+          : `\n\nAnother agent proposed these further analyses. Carry them out from the files they name, with a script that adds its numbers to .research/analysis/results.json. Call them exploratory unless .research/plan.md planned them, and report what they show also when it speaks against the main result:\n${JSON.stringify(further.accepted, null, 2)}`
+      }\n\n${CLAIMS}\n\n${FIGURES}`,
       returns: Work,
     });
     yield* remember("final-analysis", "Final analysis", final.value);
@@ -880,8 +1036,8 @@ ${RULES}`,
       enforce(
         key,
         thread,
-        () => lib.checkClaims(project, metrics),
-        "The coordinator could not confirm these entries of .research/analysis/claims.json against their result files. Correct the entries. Never change a result file to match a claim.",
+        () => [...lib.checkClaims(project, metrics), ...lib.checkFigures(project)],
+        `The coordinator could not confirm these numbers of .research/analysis/claims.json or these figures of .research/analysis/figures.json against their result files. Correct the entries. Never change a result file to match a claim.\n\n${FIGURES}`,
       );
     yield* claims("claims", analyst);
     const previewed = (key: string) => (round: number) =>
@@ -894,6 +1050,8 @@ ${RULES}`,
       [
         "Every conclusion is supported by results.json and follows the decision rules.",
         "Failed runs, negative results, and limitations are reported.",
+        "An unexpected result was traced to its cause and is not a bug: look at the code and the predictions behind it.",
+        "A method is called better only where its advantage is larger than the spread between seeds.",
         "The figures show the data honestly and match the numbers. Look at each one: .research/preview/ holds them as images. Nothing is cut off, overlapping, or too small to read.",
       ],
       Work,
@@ -950,6 +1108,7 @@ Write paper/refs.bib with one entry for each of these papers: exact title, autho
 - Follow the page limit, number of references, and format that the original plan or template sets.
 - Include the figures of paper/figures/ that carry the argument, at the width of a column or the page, each with a caption that says what it shows. Draw a diagram of the method in LaTeX when it helps.
 - Call findings that .research/plan.md did not fix in advance exploratory.
+- After the references, add an appendix with what a reader needs to repeat the study: hyperparameters, seeds, software and hardware, results per seed, and analyses that did not fit. Leave it out only when the format forbids it, and never move evidence there that the main claim needs.
 - Take the authors from the plan. If it names none, leave a visible placeholder. State in one sentence, where the format allows it, that AI agents carried out the study and wrote the draft.
 - Compile the paper, turn its pages into images, and look at them before you submit.
 - Write plain, specific prose.`,
@@ -985,8 +1144,10 @@ Write paper/refs.bib with one entry for each of these papers: exact title, autho
         [
           "Every claim is supported by .research/analysis/final.md or a citation; open the cited papers that matter most.",
           "Results use the \\res macros, and tables and text agree.",
-          "Method and setup match the code and are complete enough to reproduce.",
+          "Method and setup match the code and are complete enough to reproduce: compare every hyperparameter with it.",
           "The contribution, the limitations, and the negative results are stated honestly.",
+          "Attack the main claim as its strongest critic would: a cause claimed from a correlation, a part called important without an experiment that leaves it out, a baseline with less tuning, a general claim from one dataset, or a novelty that a cited paper already has.",
+          ".research/preview/lint.txt lists what a program noticed in the source, such as numbers typed by hand. Judge each line: a typed result is an error, a typed setting is not.",
           "Related work covers .research/literature.md and says how this study differs.",
           "It follows the page limit, number of references, and format that the original plan sets.",
           "Look at every page as an image: .research/preview/main-*.png. Figures and tables are readable, near their text, and inside the margins; .research/preview/layout.txt lists lines that are not. A placeholder for the authors is meant to be there when the plan names none.",
@@ -1000,9 +1161,45 @@ Write paper/refs.bib with one entry for each of these papers: exact title, autho
           blocking: `${BLOCKING}. In a paper, a broken page limit or format, a broken layout, a missing section, and unclear or repetitive text block too`,
         },
       );
+    /**
+     * Has the paper reviewed and built, then compares it with the draft before the review. Nobody
+     * else sees the last fix, and a fix can lose something that was right.
+     */
+    const improve = Effect.fn(function* (key: string, reviewedKey: string) {
+      const keep = (when: string) =>
+        step(`${key}/keep/${when}`, { returns: Schema.String }, run(() => lib.keepDraft(project)));
+      const before = yield* keep("before");
+      yield* reviewPaper(key);
+      yield* built(reviewedKey);
+      const after = yield* keep("after");
+      if (after === before) return;
+      const compared = yield* agent(`${key}/drafts`, {
+        ...options,
+        title: "Research: compare the drafts",
+        reviewOf: writer.thread,
+        reviewTurn: reviews++,
+        brief: brief(
+          `A paper was revised after a review. The draft before is in .research/drafts/${before}/, the one after in .research/drafts/${after}/. Compare them and list in lost what the revision made worse: a correct statement, result, limitation, citation, or explanation that is gone or is now wrong or less clear, and any claim that became stronger than its evidence in .research/analysis/final.md. Name the place in both drafts. A cut that a page limit or a better text calls for is no loss. lost is empty when the new draft is at least as good everywhere. Change no project file.`,
+        ),
+        returns: DraftComparison,
+      });
+      yield* remember(`${key}/drafts`, "Paper, before and after its review", {
+        summary: page(compared.value.summary, part("Lost in the revision", compared.value.lost)),
+        decisions: [],
+        next: compared.value.lost.length > 0 ? "Bring back what the revision lost." : "Continue after the paper.",
+      });
+      if (compared.value.lost.length === 0) return;
+      const restored = yield* agent(`${key}/restore`, {
+        thread: writer.thread,
+        timeout: options.timeout,
+        brief: `Another agent compared your paper with the draft before the review, which is in .research/drafts/${before}/. The revision lost the following. Bring each back without undoing the fixes the review asked for, or explain in your summary why it should stay out. Submit your complete updated result.\n\n${list(compared.value.lost)}`,
+        returns: Work,
+      });
+      yield* remember(`${key}/restore`, "Paper, after comparing the drafts", restored.value);
+      yield* built(`${key}/restored`);
+    });
     yield* built("paper/draft");
-    yield* reviewPaper("paper");
-    yield* built("paper/reviewed");
+    yield* improve("paper", "paper/reviewed");
     const unchecked = (key: string) =>
       step(
         key,
@@ -1031,8 +1228,7 @@ Write paper/refs.bib with one entry for each of these papers: exact title, autho
       });
       yield* remember(`paper/revise/${round}`, `Paper, revision ${round}`, revision.value);
       yield* built(`paper/revised/${round}`);
-      yield* reviewPaper(`paper/revised/${round}`);
-      yield* built(`paper/revised/${round}/reviewed`);
+      yield* improve(`paper/revised/${round}`, `paper/revised/${round}/reviewed`);
     }
 
     return {

@@ -19,6 +19,7 @@ import {
   researchNews,
   researchStages,
   stageAtWork,
+  stageOfStep,
   studyTitle,
   withInstruction,
 } from "./research.logic";
@@ -299,6 +300,35 @@ describe("researchActivity", () => {
     expect(new Set(rows.map(({ key }) => key)).size).toBe(rows.length);
   });
 
+  it("says when a provider reviewed its own work", () => {
+    const agent = (name: string, from: number, until: number, threadId: string) =>
+      entry(name, from, until, { kind: "agent", threadId });
+    const rows = researchActivity(
+      [
+        agent("design", 0, 9, "a"),
+        agent("design/review/1", 10, 19, "b"),
+        agent("design/fix/1", 20, 29, "a"),
+        agent("design/review/2", 30, 39, "c"),
+      ],
+      [
+        turn("claude", 0, 9, { threadId: "a" }),
+        turn("claude", 10, 19, { threadId: "b" }),
+        turn("claude", 20, 29, { threadId: "a" }),
+        turn("codex", 30, 34, { threadId: "c", limited: true }),
+        turn("claude", 35, 39, { threadId: "c", tookOver: true }),
+      ],
+    );
+    expect(
+      rows.flatMap(({ work }) => ("ownWork" in work ? [[work.step, work.type, work.ownWork]] : [])),
+    ).toEqual([
+      ["design", "agent", false],
+      ["design/review/1", "agent", true],
+      ["design/fix/1", "agent", false],
+      ["design/review/2", "agent", false],
+      ["design/review/2", "tookOver", true],
+    ]);
+  });
+
   it("keeps an attempt of an experiment in one row, and names no agent it does not know", () => {
     const rows = researchActivity(
       [
@@ -327,7 +357,16 @@ describe("researchActivity", () => {
 
 it("tells what an agent step does", () => {
   expect(
-    ["implement/data/review/2", "code/main/1/compare", "run/a/2/repair", "paper/revise/1", "design"]
+    [
+      "implement/data/review/2",
+      "code/main/1/compare",
+      "run/a/2/repair",
+      "paper/revise/1",
+      "design",
+      "explore/2",
+      "paper/drafts",
+      "paper/revised/1/restore",
+    ]
       .map(agentWork)
       .map(({ type, of }) => `${type} ${of}`),
   ).toEqual([
@@ -336,6 +375,9 @@ it("tells what an agent step does", () => {
     "repair a",
     "again paper",
     "work design",
+    "work explore/2",
+    "drafts paper",
+    "restore paper",
   ]);
 });
 
@@ -349,6 +391,14 @@ it("shows the results in a metrics file, not its setup or its rows", () => {
   expect(metricNumbers(metrics)).toEqual([["test.f1", 0.5]]);
   expect(metricNumbers({ ...metrics, summary: { macro_f1: 0.4 } })).toEqual([["macro_f1", 0.4]]);
   expect(metricNumbers(null)).toEqual([]);
+});
+
+it("puts the search with the experiments and the further analyses with the analysis", () => {
+  expect(
+    ["explore/baseline", "explore/1", "further-analyses", "further-analyses/select"].map(
+      stageOfStep,
+    ),
+  ).toEqual(["experiments", "experiments", "analysis", "analysis"]);
 });
 
 it("offers a document once its step has ended", () => {

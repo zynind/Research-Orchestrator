@@ -42,10 +42,10 @@ const STAGE_OF: ReadonlyArray<readonly [RegExp, ResearchStage]> = [
   [/^(intake$|machine\/|assess|inputs\/)/, "plan"],
   [/^(design|approve-design)/, "design"],
   [
-    /^(implement|analyst$|run\/|analyze\/|approve-main|decide\/|code\/|pilot$|main$|extra\/)/,
+    /^(implement|analyst$|run\/|explore|analyze\/|approve-main|decide\/|code\/|pilot$|main$|extra\/)/,
     "experiments",
   ],
-  [/^(final-analysis|claims)/, "analysis"],
+  [/^(further-analyses|final-analysis|claims)/, "analysis"],
   [/^(literature|paper|approve-paper|unchecked-citations)/, "paper"],
 ];
 
@@ -378,7 +378,12 @@ export const modelLabel = (
     ?.models.find(({ slug }) => slug === model)?.name ?? formatModelSlugName(model);
 
 export type ActivityWork =
-  | { readonly type: "agent" | "tookOver"; readonly step: string }
+  | {
+      readonly type: "agent" | "tookOver";
+      readonly step: string;
+      /** A review by the provider that did the work, because no other could take it. */
+      readonly ownWork: boolean;
+    }
   | { readonly type: "limit"; readonly resumesAt: string | null }
   | { readonly type: "read" }
   | { readonly type: "machine"; readonly problems: number }
@@ -421,6 +426,8 @@ export function researchActivity(
 ): ReadonlyArray<Activity> {
   const rows: Array<Activity> = [];
   const experiments = new Map<string, number>();
+  // Agents work one after another, so a review is of what the agent before it did.
+  let author: string | null = null;
   for (const step of steps) {
     const base = {
       key: step.name,
@@ -440,9 +447,10 @@ export function researchActivity(
         rows.push({
           ...base,
           by: { instanceId: null, model: null },
-          work: { type: "agent", step: step.name },
+          work: { type: "agent", step: step.name, ownWork: false },
         });
       }
+      const review = agentWork(step.name).type === "review";
       own.forEach((turn, index) => {
         const by = { instanceId: turn.instanceId, model: turn.model };
         // A turn that only answers a message of the person is part of the same work.
@@ -455,7 +463,11 @@ export function researchActivity(
             endedAt: until === undefined ? step.endedAt : turn.endedAt,
             failed: base.failed && until === undefined,
             by,
-            work: { type: turn.tookOver && index > 0 ? "tookOver" : "agent", step: step.name },
+            work: {
+              type: turn.tookOver && index > 0 ? "tookOver" : "agent",
+              step: step.name,
+              ownWork: review && turn.instanceId === author,
+            },
           });
         }
         if (turn.limited && turn.endedAt !== null) {
@@ -469,6 +481,7 @@ export function researchActivity(
           });
         }
       });
+      if (!review) author = own.at(-1)?.instanceId ?? null;
       continue;
     }
     if (step.kind === "ask") {
@@ -566,7 +579,10 @@ export function metricNumbers(metrics: unknown): ReadonlyArray<readonly [string,
 
 /** What an agent step does; `of` names the work it belongs to. */
 export type AgentWork =
-  | { readonly type: "review" | "fix" | "compare" | "work" | "again"; readonly of: string }
+  | {
+      readonly type: "review" | "fix" | "compare" | "drafts" | "restore" | "work" | "again";
+      readonly of: string;
+    }
   | { readonly type: "repair" | "colab"; readonly of: string };
 
 export function agentWork(step: string): AgentWork {
@@ -577,12 +593,20 @@ export function agentWork(step: string): AgentWork {
   const round = /^(.+)\/(review|fix)\/\d+(?:\/more\/\d+)?$/.exec(step);
   if (round) return { type: round[2] === "review" ? "review" : "fix", of: round[1] ?? "" };
   if (/^code\/.+\/compare$/.test(step)) return { type: "compare", of: step };
+  const draft = /^paper(?:\/revised\/\d+)?\/(drafts|restore)$/.exec(step);
+  if (draft) return { type: draft[1] === "drafts" ? "drafts" : "restore", of: "paper" };
   const again = /^(assess|design\/revise|paper\/revise)\/\d+$/.exec(step);
   if (again) return { type: "again", of: again[1]?.split("/")[0] ?? "" };
   return { type: "work", of: step };
 }
 
-export type ResearchDocument = "memory" | "assessment" | "plan" | "literature" | "analysis";
+export type ResearchDocument =
+  | "memory"
+  | "assessment"
+  | "plan"
+  | "ideas"
+  | "literature"
+  | "analysis";
 
 /** Where the agents keep each document, and the step that first writes it. */
 export const RESEARCH_DOCUMENTS: Record<
@@ -592,6 +616,7 @@ export const RESEARCH_DOCUMENTS: Record<
   memory: { path: ".research/STATE.md", writtenBy: /^intake$/ },
   assessment: { path: ".research/assessment.md", writtenBy: /^assess$/ },
   plan: { path: ".research/plan.md", writtenBy: /^design$/ },
+  ideas: { path: ".research/ideas.md", writtenBy: /^explore\/baseline$/ },
   literature: { path: ".research/literature.md", writtenBy: /^literature$/ },
   analysis: { path: ".research/analysis/final.md", writtenBy: /^final-analysis$/ },
 };
