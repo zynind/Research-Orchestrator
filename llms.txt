@@ -8,6 +8,7 @@
 - Agents: Claude Code, Codex, and Antigravity. One is enough; two or more can review each other.
 - Agents run commands on the computer without asking for each one, and send what they read to their provider.
 - Experiments run on the user's computer. RunPod, other machines over SSH, and Google Colab can be chosen, but have not been tested with a full study.
+- The app tells when there is a new version and installs it with one click. Studies and sign-ins are kept.
 - The zips are not signed, so Windows and Mac may warn the first time.
 - Built on T3 Code, an independent project by T3 Tools.
 
