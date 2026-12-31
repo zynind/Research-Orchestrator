@@ -211,6 +211,80 @@ function Agent({
   );
 }
 
+/** The model of one role in research. The order of use takes over from it. */
+function RoleModel({
+  environmentId,
+  title,
+  saved,
+  shown,
+  onChange,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly title: string;
+  readonly saved: ModelSelection | null;
+  /** The model the role has while none is saved. */
+  readonly shown: ModelSelection;
+  readonly onChange: (next: ModelSelection | null) => void;
+}) {
+  const gt = useGT();
+  const settings = useEnvironmentSettings(environmentId);
+  const providers =
+    useEnvironmentProvidersIgnoringCheckedAt().get(environmentId) ?? EMPTY_SERVER_PROVIDERS;
+  const entries = providerInstanceEntriesFor(providers, settings, null);
+  const current = saved ?? shown;
+  const provider = entries.find(({ instanceId }) => instanceId === saved?.instanceId);
+  return (
+    <SettingsRow
+      title={title}
+      description={gt`At its usage limit, the order above takes over.`}
+      resetAction={
+        saved === null ? null : (
+          <SettingResetButton
+            ariaLabel={gt`Choose automatically: ${{ role: title }}`}
+            onClick={() => onChange(null)}
+          />
+        )
+      }
+      control={
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:justify-end">
+          <ProviderModelPicker
+            environmentId={environmentId}
+            activeInstanceId={current.instanceId}
+            model={current.model}
+            lockedProvider={null}
+            instanceEntries={entries}
+            modelOptionsByInstance={getCustomModelOptionsByInstance(
+              settings,
+              providers,
+              current.instanceId,
+              current.model,
+            )}
+            triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+            settingLabel={title}
+            {...(saved === null ? { triggerLabel: gt`Automatic` } : {})}
+            onInstanceModelChange={(instanceId, model) =>
+              onChange(pickModelSelection(saved, instanceId, model))
+            }
+          />
+          {saved === null || provider === undefined ? null : (
+            <TraitsPicker
+              provider={provider.driverKind}
+              models={provider.models}
+              model={saved.model}
+              modelOptions={saved.options ?? []}
+              allowPromptInjectedEffort={false}
+              triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+              onModelOptionsChange={(options) =>
+                onChange(createModelSelection(saved.instanceId, saved.model, options))
+              }
+            />
+          )}
+        </div>
+      }
+    />
+  );
+}
+
 function Models({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
   const settings = useEnvironmentSettings(environmentId);
@@ -343,6 +417,24 @@ function Models({ environmentId }: { readonly environmentId: EnvironmentId }) {
           )
         }
       />
+      {chain[0] === undefined ? null : (
+        <>
+          <RoleModel
+            environmentId={environmentId}
+            title={gt`Orchestrator`}
+            saved={settings.workflowOrchestratorModel}
+            shown={chain[0]}
+            onChange={(workflowOrchestratorModel) => update({ workflowOrchestratorModel })}
+          />
+          <RoleModel
+            environmentId={environmentId}
+            title={gt`Paper writer`}
+            saved={settings.workflowWriterModel}
+            shown={chain[0]}
+            onChange={(workflowWriterModel) => update({ workflowWriterModel })}
+          />
+        </>
+      )}
     </SettingsSection>
   );
 }

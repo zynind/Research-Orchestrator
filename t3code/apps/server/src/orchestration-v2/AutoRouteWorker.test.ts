@@ -1,3 +1,4 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
@@ -13,11 +14,13 @@ import type {
   OrchestrationV2WorkflowOrigin,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -79,9 +82,16 @@ const limitedThread = (
   }) => Effect.Effect<void, never, Scope.Scope>,
   workflowRun?: OrchestrationV2WorkflowOrigin,
   registry = ProviderRegistryMock.layer([serverProvider(claude), serverProvider(codex)]),
+  saved: Partial<ServerSettings> = {},
+  study = false,
 ) =>
   Effect.gen(function* () {
     const cwd = yield* checkpointWorkspace("auto-route");
+    if (study) {
+      const files = yield* FileSystem.FileSystem;
+      yield* files.makeDirectory(`${cwd}/.research`);
+      yield* files.writeFileString(`${cwd}/.research/STATE.md`, "# State");
+    }
     const turns: Array<McpToolkitSupport.ScriptedStartedTurn> = [];
     const adapter = (selection: ModelSelection) =>
       McpToolkitSupport.makeScriptedProviderAdapter({
@@ -108,7 +118,7 @@ const limitedThread = (
             }).pipe(Effect.asVoid);
           }),
       });
-    const settings = { defaultModelSelection: claude, autoRoutePool: pool };
+    const settings = { defaultModelSelection: claude, autoRoutePool: pool, ...saved };
     const sweeps = new Map<string, Effect.Effect<void>>();
     const base = McpToolkitSupport.makeMcpTestBaseLayer({
       prefix: "t3-auto-route-",
@@ -130,7 +140,21 @@ const limitedThread = (
           registry,
           // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the thread belongs to no stored project
           Layer.mock(ProjectService.ProjectService)({
-            getById: () => Effect.succeedNone,
+            getById: (projectId) =>
+              Effect.succeed(
+                study
+                  ? Option.some({
+                      id: projectId,
+                      title: "Study",
+                      workspaceRoot: cwd,
+                      defaultModelSelection: null,
+                      scripts: [],
+                      createdAt: "2026-12-22T00:00:00.000Z",
+                      updatedAt: "2026-12-22T00:00:00.000Z",
+                      deletedAt: null,
+                    })
+                  : Option.none(),
+              ),
           }),
         ),
       ),
@@ -237,7 +261,7 @@ const limitedThread = (
         }, Effect.orDie),
       });
     }).pipe(Effect.provide(layerTest));
-  }).pipe(Effect.scoped);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
 
 describe("auto route", () => {
   it.effect("continues a limited thread on the next model, with its context, and stays there", () =>
@@ -307,6 +331,58 @@ describe("auto route", () => {
         workflow: "research",
         step: "implement/data",
       },
+    ),
+  );
+
+  const order = { defaultModelSelection: codex, workflowWriterModel: claude };
+  it.effect("moves a workflow's writer, whose model is not in the order", () =>
+    limitedThread(
+      [codex],
+      (t) =>
+        Effect.gen(function* () {
+          yield* t.refuse(0);
+          yield* t.sweep;
+          assert.equal(t.turns[1]?.turn.providerThread.providerInstanceId, codex.instanceId);
+        }),
+      {
+        environmentId: EnvironmentId.make("environment:auto-route"),
+        runId: "run",
+        workflow: "research",
+        step: "paper",
+      },
+      undefined,
+      order,
+    ),
+  );
+
+  it.effect("moves a chat with the Orchestrator of a study, without a pool", () =>
+    limitedThread(
+      [],
+      (t) =>
+        Effect.gen(function* () {
+          yield* t.refuse(0);
+          yield* t.sweep;
+          assert.equal(t.turns[1]?.turn.providerThread.providerInstanceId, codex.instanceId);
+        }),
+      undefined,
+      undefined,
+      {},
+      true,
+    ),
+  );
+
+  it.effect("leaves a person's thread on the writer's model alone", () =>
+    limitedThread(
+      [codex],
+      (t) =>
+        Effect.gen(function* () {
+          yield* t.refuse(0);
+          yield* t.sweep;
+          assert.equal(t.turns.length, 1);
+        }),
+      undefined,
+      undefined,
+      order,
     ),
   );
 

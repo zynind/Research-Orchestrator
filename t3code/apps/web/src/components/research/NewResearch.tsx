@@ -395,6 +395,16 @@ function NewResearchForm({ environmentId, onStarted }: NewResearchProps) {
               : route.defaultModelSelection !== null
                 ? modelLabel(route.defaultModelSelection, providers)
                 : gt`No agent is signed in`}
+            {settings.workflowOrchestratorModel === null ? null : (
+              <span className="block">
+                {gt`Orchestrator: ${{ model: modelLabel(settings.workflowOrchestratorModel, providers) }}`}
+              </span>
+            )}
+            {settings.workflowWriterModel === null ? null : (
+              <span className="block">
+                {gt`Paper writer: ${{ model: modelLabel(settings.workflowWriterModel, providers) }}`}
+              </span>
+            )}
           </span>
           <Link
             to="/settings/research"

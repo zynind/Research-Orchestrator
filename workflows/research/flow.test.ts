@@ -358,6 +358,21 @@ test("further analyses are carried out only when their files exist", async () =>
   assert.match(readFileSync(join(dir, ".research/STATE.md"), "utf8"), /Not possible with the files[\s\S]*Attention maps/);
 });
 
+test("the analysis judges whether the results carry a paper, and adds what is missing", async () => {
+  const weak = { story: "Topics help.", enough: false, missing: ["No run without topics"] };
+  const { briefs, starts, asked } = await play({
+    analyses: {
+      "analyze/pilot": decide("proceed", { paper: weak }),
+      "analyze/1": decide("add_experiments", { paper: weak, experiments: [experiment("without-topics", "main")] }),
+      "analyze/2": decide("finish", { paper: { story: "Topics help a little.", enough: true, missing: ["One dataset"] } }),
+    },
+  });
+  assert.match(briefs["analyze/1"], /enough for a paper/);
+  assert.match(asked["approve-main"].data.body, /Not enough for a paper yet[\s\S]*No run without topics/);
+  assert.equal(starts("without-topics"), 1);
+  assert.match(briefs["paper-plan"], /Topics help a little\.[\s\S]*One dataset/);
+});
+
 test("the person can ask for another story before the paper is written", async () => {
   const { briefs, names, asked } = await play({
     answers: { "approve-paper-plan/1": ["Revise", "Tell how fast it is."], "approve-paper-plan/2": ["Approve"] },

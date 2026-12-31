@@ -6,6 +6,7 @@ import { autoRouteChain, pickRoute, withWorkflowRoute } from "@t3tools/shared/us
 import { routineSpan } from "@t3tools/shared/observability";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
@@ -54,6 +55,7 @@ const makeSweep = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const providers = yield* ProviderRegistry.ProviderRegistry;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const files = yield* FileSystem.FileSystem;
   const due = DueHint.make();
   const held = new Map<ThreadId, { readonly runId: RunId; readonly sinceMs: number }>();
 
@@ -86,11 +88,22 @@ const makeSweep = Effect.gen(function* () {
       thread.projectId,
       project,
     ).settings;
+    // The Orchestrator of a study and the agents it starts are no steps of the workflow, but keep
+    // working as those do, on whichever model the person gave them.
+    const besideStudy =
+      thread.workflowRun === undefined &&
+      project !== undefined &&
+      (yield* files
+        .exists(`${project.workspaceRoot}/.research/STATE.md`)
+        .pipe(Effect.orElseSucceed(() => false)));
     const effective =
-      thread.workflowRun === undefined
+      thread.workflowRun === undefined && !besideStudy
         ? resolved
         : withWorkflowRoute(resolved, yield* recheckProviders(providers));
-    if (!isAutoRouted(effective, thread.modelSelection)) {
+    const routed = besideStudy
+      ? autoRouteChain(effective).length > 0
+      : isAutoRouted(effective, thread.modelSelection, thread.workflowRun !== undefined);
+    if (!routed) {
       held.delete(threadId);
       return;
     }
@@ -155,7 +168,6 @@ const makeSweep = Effect.gen(function* () {
     const nowMs = DateTime.toEpochMillis(now);
     if (yield* due.isIdle(nowMs)) return;
     const readVersion = yield* due.version;
-    const { autoRoutePool } = yield* settings.getSettings;
     const limited = (yield* projections.getLimitRecoveryCandidates({
       now,
       autoResume: false,
@@ -163,8 +175,6 @@ const makeSweep = Effect.gen(function* () {
       activeLimitsOnly: true,
     })).filter(
       (thread) =>
-        // Without a pool only a workflow's threads have somewhere to go.
-        (autoRoutePool.length > 0 || thread.workflowRun !== undefined) &&
         thread.archivedAt === null &&
         thread.settledOverride !== "settled" &&
         thread.latestRunCompletedAt != null &&

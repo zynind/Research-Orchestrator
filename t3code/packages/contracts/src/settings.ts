@@ -1651,6 +1651,14 @@ export const ServerSettings = Schema.Struct({
   workflowRunEntries: Schema.Record(Schema.String, WorkflowRunEntry).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
+  /** The model of a workflow step that asks for a writer. Null uses the order of the others. */
+  workflowWriterModel: Schema.NullOr(ModelSelection).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  /** What a new chat with a study's Orchestrator starts on. Null uses the order of the others. */
+  workflowOrchestratorModel: Schema.NullOr(ModelSelection).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   /** Models that take over from the default, in order, when a provider runs out of usage. */
   autoRoutePool: Schema.Array(ModelSelection).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   defaultRuntimeMode: RuntimeMode.pipe(
@@ -2455,6 +2463,8 @@ export const ServerSettingsPatch = Schema.Struct({
   defaultModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   defaultRuntimeMode: Schema.optionalKey(RuntimeMode),
   fallbackModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+  workflowWriterModel: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+  workflowOrchestratorModel: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   autoRoutePool: Schema.optionalKey(Schema.Array(ModelSelection)),
   // Merge per run like usageLimitSources; null removes an entry.
   workflowRunEntries: Schema.optionalKey(

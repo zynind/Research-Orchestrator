@@ -20,6 +20,14 @@ First find at least three stories these results can carry: what would a research
 - Run no experiment, and change nothing but .research/paper-plan.md.`,
 };
 
+/** Asked after each round of experiments, while missing evidence can still be produced. */
+export const ENOUGH = `Judge in paper whether this is enough for a paper that a researcher outside the study wants to read:
+- story: the strongest answer the results support now, in one or two plain sentences. A clear negative result can be one
+- enough: whether a critical reviewer would accept that answer on this evidence. Look for a missing explanation of why it happens, a part never left out, a strong or simple baseline never tried, a rival explanation not ruled out, too few seeds, or a claim resting on one dataset or model. Compare it with the closest earlier work, and search for that when you do not know it
+- missing: each gap that remains, with the one experiment that would close it and its cost. Empty when nothing important is missing
+
+When a gap weakens the answer and its experiment is feasible within the limits of the plan, decide add_experiments with the few supporting experiments that matter most. Fix before each run what outcome would support the answer and what would contradict it, write both in its purpose, and report either. An experiment is there to test or explain the answer, never to repeat a test until it turns out well, and it is exploratory unless the plan has it. Do not add one that would not change what the paper can say. What cannot be closed stays in missing, and the paper names it as a limit.`;
+
 /** How to write a paper that a reader outside the study wants to read. */
 export const WRITING = `Write a paper, not a report of the experiments. One question and one answer hold it together, and the title, abstract, introduction, results, and conclusion all give that same answer.
 

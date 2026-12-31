@@ -18,12 +18,20 @@ const UNKNOWN_RESET_MS = 30 * 60 * 1000;
 /** The runs auto route looks back over to see which models already refused this thread. */
 export const ROUTE_RUN_LOOKBACK = 12;
 
-/** Whether a thread on `selection` rolls over when that model runs out of usage. */
+/**
+ * Whether a thread on `selection` rolls over when that model runs out of usage. A workflow's
+ * writer does too, although its model need not be in the order.
+ */
 export function isAutoRouted(
-  settings: Pick<ServerSettings, "defaultModelSelection" | "autoRoutePool">,
+  settings: Pick<ServerSettings, "defaultModelSelection" | "autoRoutePool" | "workflowWriterModel">,
   selection: ModelSelection,
+  ofWorkflow = false,
 ): boolean {
-  return autoRouteChain(settings).some((entry) => isSameModel(entry, selection));
+  const chain = autoRouteChain(settings);
+  const writer = ofWorkflow && chain.length > 0 ? settings.workflowWriterModel : null;
+  return [...chain, ...(writer === null ? [] : [writer])].some((entry) =>
+    isSameModel(entry, selection),
+  );
 }
 
 /** Models that refused one of `runs` for usage and whose limit has not reset yet. */

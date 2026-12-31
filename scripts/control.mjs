@@ -82,7 +82,7 @@ function study(runId) {
     },
   };
 }
-const taskLine = (task) => `${task.id}  ${task.endedAt === null ? "at work" : task.failed ? "failed" : "done"}  ${task.stage}: ${task.title}`;
+const taskLine = (task) => `${task.id}  ${task.by === "workflow" ? "inserted" : task.endedAt === null ? "at work" : task.failed ? "failed" : "done"}  ${task.stage}: ${task.title}`;
 const [run, text, more, last, fresh] = rest;
 if (action === "list") {
   for (const each of workflow("list", "--limit", "50").filter(({ workflow: name }) => name === "research")) console.log(line(each));
@@ -160,16 +160,31 @@ The Orchestrator of the research study in the folder ${at.project} gives you thi
   }Close with one or two sentences about what you changed. Do not call t3_submit_output.`;
   let { threadId } = task;
   if (threadId === null) {
-    const started = JSON.parse(app(["thread", "start", at.project, "-", "--local", "--title", task.title], message).stdout);
+    // It works on the model of that stage's agent: the app has no default to fall back on until the person sets one.
+    const like = at.steps.find(({ name }) => name === LEADS[task.stage])?.threadId ?? at.steps.find((step) => step.threadId)?.threadId;
+    const { instanceId, model, options = [] } = JSON.parse(app(["thread", "configure", like]).stdout);
+    const chosen = ["--provider", instanceId, "--model", model, ...options.flatMap(({ id, value }) => ["--option", `${id}=${value}`])];
+    const begun = app(["thread", "start", at.project, "-", "--local", "--title", task.title, ...chosen], message);
+    if (begun.status !== 0) {
+      at.close(text, { failed: true, answer: (begun.stderr || begun.stdout).trim() });
+      process.exit(1);
+    }
+    const started = JSON.parse(begun.stdout);
     threadId = started.threadId ?? started.thread?.id;
     at.change(text, { threadId });
   }
   // A thread that was just started is waited for with a short question, which it answers after its work.
-  const done = app(["thread", "send", threadId, "-", "--wait"], task.threadId === null ? "Close with one or two sentences for the person: what did you do, and what is left?" : message);
+  const close = "Close with one or two sentences for the person: what did you do, and what is left?";
+  let done = app(["thread", "send", threadId, "-", "--wait"], task.threadId === null ? close : message);
+  // At a usage limit the app moves the thread to the next model, which carries on by itself.
+  if (done.status !== 0 && /limit|quota/i.test(done.stdout + done.stderr)) {
+    await sleep(90_000);
+    done = app(["thread", "send", threadId, "-", "--wait"], close);
+  }
   let answer = "";
   try {
     const found = JSON.parse(done.stdout);
-    answer = found.reply ?? found.message ?? found.text ?? "";
+    answer = found.reply ?? found.error ?? "";
   } catch {
     answer = (done.stderr || done.stdout || "").trim();
   }

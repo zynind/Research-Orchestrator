@@ -5490,6 +5490,102 @@ it.layer(layerSharedApplicationDataPlaneTest)("workflow agent steps", (it) => {
     }),
   );
 
+  it.effect("starts the writer on the model the person chose, unless that is out of usage", () =>
+    Effect.gen(function* () {
+      const projects = yield* ProjectService.ProjectService;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectId = ProjectId.make("workflow-writer");
+      yield* projects.create({
+        commandId: CommandId.make(`${projectId}:project`),
+        projectId,
+        title: "Workflow writer",
+        workspaceRoot: `/tmp/${projectId}`,
+      });
+      const { instanceId } = modelSelection;
+      const provider: ServerProvider = {
+        instanceId,
+        driver: ProviderDriverKind.make("codex"),
+        enabled: true,
+        installed: true,
+        status: "ready",
+        version: null,
+        auth: { status: "authenticated" },
+        checkedAt: "2026-01-01T00:00:00Z",
+        models: ["works", "writes"].map((slug) => ({
+          slug,
+          name: slug,
+          isCustom: false,
+          capabilities: null,
+        })),
+        slashCommands: [],
+        skills: [],
+      };
+      const steps = [
+        { writer: undefined, usedPercent: 0 },
+        { writer: true, usedPercent: 0 },
+        { writer: true, usedPercent: 100 },
+      ];
+      const models = yield* Effect.forEach(steps, ({ writer, usedPercent }, index) =>
+        Effect.gen(function* () {
+          const agents = yield* WorkflowAgents;
+          const turn = yield* agents.start({
+            key: `workflow-writer/step/${index}`,
+            origin: { runId: "workflow-writer", workflow: "writer", step: `step-${index}` },
+            title: "Step",
+            prompt: "Do the step.",
+            outputSchema: undefined,
+            model: undefined,
+            writer,
+            project: projectId,
+            environment: undefined,
+            thread: undefined,
+          });
+          const { thread } = yield* orchestrator.getThreadProjection(ThreadId.make(turn.threadId));
+          return thread.modelSelection.model;
+        }).pipe(
+          Effect.provide(
+            WorkflowAgentThreads.layer.pipe(
+              Layer.provide(
+                Layer.mergeAll(
+                  layerWorkflowAgentThreadsDependencies,
+                  Layer.succeed(WorkflowForge, unavailableForge),
+                  Layer.effect(
+                    ProviderRegistry.ProviderRegistry,
+                    Effect.map(ProviderRegistry.ProviderRegistry, (registry) => ({
+                      ...registry,
+                      getProviders: Effect.succeed([
+                        {
+                          ...provider,
+                          usageLimits: {
+                            checkedAt: "2026-01-01T00:00:00Z",
+                            windows: [
+                              {
+                                id: "writing",
+                                kind: "session" as const,
+                                label: "Writing",
+                                usedPercent,
+                                modelIds: ["writes"],
+                              },
+                            ],
+                          },
+                        },
+                      ]),
+                    })),
+                  ).pipe(Layer.provide(ProviderRegistry.layerEmpty)),
+                  ServerSettings.layerTest({
+                    defaultModelSelection: { instanceId, model: "works" },
+                    workflowWriterModel: { instanceId, model: "writes" },
+                  }),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      assert.deepEqual(models, ["works", "writes", "works"]);
+    }),
+  );
+
   it.effect("starts a step that names the default model with the options saved for it", () =>
     Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;

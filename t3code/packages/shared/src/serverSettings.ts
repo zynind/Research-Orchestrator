@@ -687,6 +687,12 @@ export function applyServerSettingsPatch(
     ...(patch.fallbackModelSelection !== undefined
       ? { fallbackModelSelection: patch.fallbackModelSelection }
       : {}),
+    ...(patch.workflowWriterModel !== undefined
+      ? { workflowWriterModel: patch.workflowWriterModel }
+      : {}),
+    ...(patch.workflowOrchestratorModel !== undefined
+      ? { workflowOrchestratorModel: patch.workflowOrchestratorModel }
+      : {}),
     ...(patch.autoRoutePool !== undefined ? { autoRoutePool: patch.autoRoutePool } : {}),
     ...(patch.speechPostProcessingModelSelection !== undefined
       ? { speechPostProcessingModelSelection: patch.speechPostProcessingModelSelection }

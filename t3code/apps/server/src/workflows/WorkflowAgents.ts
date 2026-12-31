@@ -105,6 +105,8 @@ export class WorkflowAgents extends Context.Service<
       readonly reviewOf?: string | undefined;
       /** How many reviews came before this one: the other providers take turns. */
       readonly reviewTurn?: number | undefined;
+      /** Prefer the model the person chose for writing. */
+      readonly writer?: boolean | undefined;
       /** The project a new thread is made in: its id, or its folder. Not needed to continue `thread`. */
       readonly project: string | undefined;
       /** The linked environment to run in. Absent for this one. */

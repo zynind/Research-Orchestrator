@@ -1,5 +1,5 @@
 import * as lib from "./research/lib.ts";
-import { PLAN_PAPER, WRITING } from "./research/writing.ts";
+import { ENOUGH, PLAN_PAPER, WRITING } from "./research/writing.ts";
 
 const { workflow, step, agent, ask, sleep, stop, title, tags, within } = T3;
 
@@ -110,6 +110,10 @@ const Analysis = Schema.Struct({
   experiments: Schema.Array(Experiment),
   /** Ids of planned main experiments that should not run after all. */
   drop: Schema.Array(Schema.String),
+  /** Whether the results carry a paper. A study from before this question has none. */
+  paper: Schema.optional(
+    Schema.Struct({ story: Schema.String, enough: Schema.Boolean, missing: Schema.Array(Schema.String) }),
+  ),
 });
 const Repair = Schema.Struct({ ...Report, restart: Schema.Boolean });
 const ColabRun = Schema.Struct({ ...Report, available: Schema.Boolean });
@@ -213,6 +217,13 @@ const experimentsPart = (heading: string, experiments: ReadonlyArray<typeof Expe
   ]).replace(/^.*: 0,.*$/, "");
 };
 const page = (...parts: ReadonlyArray<string>) => parts.filter(Boolean).join("\n\n");
+const paperPart = ({ paper }: typeof Analysis.Type) =>
+  paper === undefined
+    ? ""
+    : page(
+        `**${paper.enough ? "Enough for a paper" : "Not enough for a paper yet"}**\n\n${paper.story}`,
+        part("Still missing", paper.missing),
+      );
 
 const COMPUTE = {
   local: "Experiments run on this computer. Size them for .research/environment.json.",
@@ -768,10 +779,12 @@ Read .research/STATE.md for the state of each experiment, then the metrics.json 
 
 Decide:
 - proceed: go on with the planned main experiments
-- add_experiments: a specific open question needs more runs. List them with new ids and ready-to-run commands; implement any code they need
-- finish: the evidence answers the research question, whether for or against the hypotheses
+- add_experiments: a specific open question, or a gap in the evidence for the paper, needs more runs. List them with new ids and ready-to-run commands; implement any code they need
+- finish: the evidence answers the research question, whether for or against the hypotheses, and carries a paper as well as it can
 - drop: ids of planned main experiments that should not run after what you now know, with the reason in decisions. To change one, drop it and add its replacement under a new id. Usually empty
 - ask_person: only a person can decide. Put the question in question, in English, in plain words and with the options and what each costs. The person answers in their own words, and you then decide again with their answer
+
+${ENOUGH}
 
 experiments is empty unless you add some. question is empty unless you ask.
 
@@ -788,6 +801,7 @@ ${RULES}`,
           "The script reproduces .research/analysis/results.json from the metrics.json files.",
           "The conclusion follows the decision rules in .research/plan.md and does not overstate the evidence.",
           "Suspicious results, such as near-perfect scores or identical seeds, were investigated.",
+          "The judgment in paper is right: as a critical reviewer of the later paper, would you accept its answer on this evidence? Name a gap that is missing there, and any supporting experiment that is feasible and would change what the paper can say.",
           "Additional experiments are needed, fair, and not a search for a favourable result. What the plan did not fix in advance is called exploratory.",
         ],
         Analysis,
@@ -907,6 +921,7 @@ ${RULES}`,
         page(
           asks ? `**${latest.question}**` : "",
           latest.summary,
+          paperPart(latest),
           part("Not settled with the reviewer", unsettled),
           experimentsPart("Additional experiments", latest.experiments),
           latest.decision === "finish"
@@ -949,7 +964,7 @@ ${RULES}`,
           `the analysis, round ${round}`,
           `Analyze all results so far. ${
             left <= 0
-              ? "No more experiments are possible: decide finish."
+              ? "No more experiments are possible: decide finish, and leave the gaps in missing."
               : `At most ${left} more rounds of experiments are possible.`
           }${note}`,
         );
@@ -968,6 +983,7 @@ ${RULES}`,
             page(
               `**${question}**`,
               latest.summary,
+              paperPart(latest),
               part("Not settled with the reviewer", unsettled),
               experimentsPart("Additional experiments", latest.experiments),
             ),
@@ -1138,7 +1154,11 @@ Write paper/refs.bib with one entry for each of these papers: exact title, autho
         ...options,
         title: "Research: paper plan",
         brief: brief(
-          PLAN_PAPER.goal,
+          latest.paper === undefined
+            ? PLAN_PAPER.goal
+            : `${PLAN_PAPER.goal}\n\nAfter the last experiments the analysis saw this story: ${latest.paper.story} Consider it, but you need not choose it.${
+                latest.paper.missing.length === 0 ? "" : ` These gaps remained. Choose a story that does not depend on them, or name them as its limits:\n${list(latest.paper.missing)}`
+              }`,
           PLAN_PAPER.output,
           PLAN_PAPER.rules,
         ),
@@ -1200,6 +1220,7 @@ Write paper/refs.bib with one entry for each of these papers: exact title, autho
     const writer = yield* agent("paper", {
       ...options,
       title: "Research: paper writing",
+      writer: true,
       brief: brief(
         `Write the complete paper in ${language} as LaTeX: paper/main.tex and paper/refs.bib. Use the template in this folder if there is one, otherwise the article class. It must compile with tectonic.${language === "English" ? "" : " Set up the language and its hyphenation. If it is not written in Latin letters, use fontspec and load a font of TeX Live that has them by its file name, such as FandolSong-Regular.otf (Chinese), HaranoAjiMincho-Regular.otf (Japanese), UnBatang.ttf (Korean), Amiri-Regular.ttf (Arabic), or LibertinusSerif-Regular.otf (Cyrillic, Greek)."}`,
         `${story === null ? "" : "Tell the story of .research/paper-plan.md: its question, answer, findings, and exhibits. It is settled; if the evidence contradicts it, say so in your summary.\n\n"}First write .research/outline.md: for each section its message, and for each paragraph its point and its evidence. Then work in this order: related work, method, results, discussion, limitations, conclusion, introduction, abstract. Take the facts from .research/analysis/final.md, .research/literature.md, .research/plan.md, .research/assessment.md, and the code.`,

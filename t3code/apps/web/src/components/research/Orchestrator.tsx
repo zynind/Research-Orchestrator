@@ -4,6 +4,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
+import { autoRouteChain, pickRoute, withWorkflowRoute } from "@t3tools/shared/usageLimits";
 import { T, useGT, useMessages } from "gt-react";
 import { ArrowUpIcon } from "lucide-react";
 import { useState } from "react";
@@ -51,7 +52,7 @@ export function NewOrchestratorChat({
   readonly runId: string;
   readonly folder: string | null;
   readonly ended: boolean;
-  /** An agent of the study: the Orchestrator gets its project, and its model until another is picked. */
+  /** An agent of the study: the Orchestrator gets its project, and its model when no other can work. */
   readonly like: string | null;
   readonly onStarted: (threadId: string) => void;
 }) {
@@ -66,7 +67,16 @@ export function NewOrchestratorChat({
   const [request, setRequest] = useState("");
   const [picked, setPicked] = useState<ModelSelection | null>(null);
   const [starting, setStarting] = useState(false);
-  const model = picked ?? shell?.modelSelection ?? null;
+  const [now] = useState(() => Date.now());
+  const route = withWorkflowRoute(settings, providers);
+  const usable = pickRoute({
+    chain: [settings.workflowOrchestratorModel, ...autoRouteChain(route)].filter(
+      (entry) => entry !== null,
+    ),
+    providers,
+    now,
+  });
+  const model = picked ?? usable ?? shell?.modelSelection ?? null;
   const provider = entries.find(({ instanceId }) => instanceId === model?.instanceId);
   const ready =
     shell !== null && model !== null && folder !== null && !starting && request.trim() !== "";

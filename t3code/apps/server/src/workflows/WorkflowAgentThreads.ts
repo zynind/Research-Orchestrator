@@ -20,6 +20,7 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   autoRouteChain,
   pickReviewer,
+  pickRoute,
   resolveNewThreadModelSelection,
   withWorkflowRoute,
 } from "@t3tools/shared/usageLimits";
@@ -246,7 +247,11 @@ const make = Effect.gen(function* () {
         shell.latestRunId !== runId ||
         shell.lastErrorClass !== "usage_limit" ||
         (shell.limitRecovery?.runId === runId && !shell.limitRecovery.autoResume) ||
-        !isAutoRouted((yield* projectDefaults(shell.projectId)).defaults, shell.modelSelection)
+        !isAutoRouted(
+          (yield* projectDefaults(shell.projectId)).defaults,
+          shell.modelSelection,
+          true,
+        )
       )
         return null;
       yield* Effect.sleep(ROUTE_POLL);
@@ -298,15 +303,26 @@ const make = Effect.gen(function* () {
         });
       }
       const projectId = yield* projectIdOf(input.project);
-      if (input.reviewOf !== undefined) yield* recheckProviders(providers);
+      if (input.reviewOf !== undefined || input.writer === true) yield* recheckProviders(providers);
       const { defaults, workspaceRoot } = yield* projectDefaults(projectId);
       const models = { settings: defaults, providers: yield* providers.getProviders };
       const reviewer =
         input.model === undefined && input.reviewOf !== undefined
           ? yield* reviewerFor(input.reviewOf, input.reviewTurn ?? 0, defaults, projectId)
           : null;
+      // With no usage left on it, the work starts on the order of the others.
+      const writer =
+        input.model === undefined && input.writer === true && defaults.workflowWriterModel !== null
+          ? pickRoute({
+              chain: [defaults.workflowWriterModel],
+              ...models,
+              projectId,
+              now: DateTime.toEpochMillis(yield* DateTime.now),
+            })
+          : null;
       const modelSelection: ModelSelection | undefined =
         reviewer ??
+        writer ??
         (input.model === undefined
           ? (resolveNewThreadModelSelection({
               defaultSelection: replaceHiddenModel(
