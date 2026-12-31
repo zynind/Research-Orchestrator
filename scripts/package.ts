@@ -84,16 +84,16 @@ async function latexPackages(): Promise<string> {
   const folder = join(out, ".latex");
   const work = mkdtempSync(join(tmpdir(), "latex-"));
   const samples = join(root, "scripts/latex");
-  const build = async (...args: string[]) => {
-    for (const file of readdirSync(samples).filter((name) => name.endsWith(".tex")))
-      await run(join(root, "tools/tectonic"), [...args, "--outdir", work, join(samples, file)], work, { TECTONIC_CACHE_DIR: folder });
-  };
+  const files = readdirSync(samples).filter((name) => name.endsWith(".tex"));
+  const build = (file: string, ...args: string[]) =>
+    run(join(root, "tools/tectonic"), [...args, "--outdir", work, join(samples, file)], work, { TECTONIC_CACHE_DIR: folder });
   try {
     // A download that breaks off goes on where it was. One that is complete needs no network.
     for (let attempt = 1; ; attempt++) {
       try {
-        if (attempt > 1 || !existsSync(folder)) await build();
-        await build("--only-cached");
+        // One after the other, as they write to the same cache.
+        if (attempt > 1 || !existsSync(folder)) for (const file of files) await build(file);
+        await Promise.all(files.map((file) => build(file, "--only-cached")));
         return folder;
       } catch (error) {
         if (attempt === 5) throw error;
@@ -104,7 +104,7 @@ async function latexPackages(): Promise<string> {
   }
 }
 
-async function pack(target: Target, latex: string) {
+async function pack(target: Target, latex: Promise<string>) {
   const spec = TARGETS[target];
   const exe = spec.platform === "win" ? ".exe" : "";
   const work = mkdtempSync(join(tmpdir(), "package-"));
@@ -127,8 +127,8 @@ async function pack(target: Target, latex: string) {
     if (spec.platform === "mac") for (const file of readdirSync(tools)) chmodSync(join(tools, file), 0o755);
     const system = spec.platform === "win" ? "windows-x86_64" : `macos-${spec.arch === "arm64" ? "aarch64" : "x86_64"}`;
     await run(join(root, "tools/uv"), ["python", "install", "--no-bin", "--install-dir", join(tools, "python"), `cpython-${PYTHON}-${system}-none`], work);
-    cpSync(latex, join(tools, "latex"), { recursive: true });
     await installExternals(app, spec);
+    cpSync(await latex, join(tools, "latex"), { recursive: true });
 
     const zip = join(out, `Research-Orchestrator-${target}.zip`);
     rmSync(zip, { force: true });
@@ -149,5 +149,5 @@ if (process.platform === "win32" && asked.some((name) => name.startsWith("mac"))
 if (!existsSync(join(dist, "client/index.html"))) throw new Error("Build the app first; see README.md.");
 mkdirSync(out, { recursive: true });
 const targets = (asked.length > 0 ? asked : process.platform === "win32" ? ["win-x64"] : ["mac-arm64", "win-x64"]) as Target[];
-const latex = await latexPackages();
+const latex = latexPackages();
 await Promise.all(targets.map((target) => pack(target, latex)));
