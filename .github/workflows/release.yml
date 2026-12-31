@@ -25,17 +25,31 @@ concurrency:
 jobs:
   build:
     if: ${{ !inputs.release }}
-    # Only a Mac keeps the permissions of the Mac files.
-    runs-on: macos-15
-    timeout-minutes: 90
+    # Linux keeps the permissions of the Mac files too, and GitHub often has no Mac free.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - run: ./Open-Mac.command --build-only
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: t3code/package.json
+      # The versions in scripts/tools.mjs.
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: 0.13.6
+          enable-cache: false
+      - run: |
+          mkdir -p tools
+          curl -fsSL "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%40${TECTONIC}/tectonic-${TECTONIC}-x86_64-unknown-linux-musl.tar.gz" | tar -xz -C tools
+          ln -s "$(which uv)" tools/uv
+          node scripts/app.mjs --build-only
+        env:
+          TECTONIC: 0.17.0
       - uses: actions/cache@v6
         with:
           path: release/.latex
           key: latex-${{ hashFiles('scripts/latex/*') }}
-      - run: tools/node scripts/package.ts mac-arm64 mac-x64 win-x64
+      - run: node scripts/package.ts mac-arm64 mac-x64 win-x64
         env:
           RELEASE: ${{ github.ref_type == 'tag' && github.ref_name || '2000-01-02' }}
       - run: ls -lh release

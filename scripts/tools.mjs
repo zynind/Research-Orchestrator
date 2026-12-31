@@ -37,7 +37,11 @@ const tar = (args) => {
 };
 export const unpack = (file, into) => {
   mkdirSync(into, { recursive: true });
-  tar(["-xf", file, "-C", into]);
+  // The tar of Linux knows no zips.
+  if (process.platform === "linux" && file.endsWith(".zip")) {
+    const { status, stderr } = spawnSync("unzip", ["-q", file, "-d", into], { encoding: "utf8" });
+    if (status !== 0) throw new Error(`unzip ${file} failed. ${stderr}`);
+  } else tar(["-xf", file, "-C", into]);
 };
 export const pack = (from, file) => tar(["-a", "-cf", file, "-C", from, ...readdirSync(from)]);
 

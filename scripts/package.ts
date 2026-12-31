@@ -147,7 +147,7 @@ const asked = process.argv.slice(2);
 const unknown = asked.filter((name) => !(name in TARGETS));
 if (unknown.length > 0) throw new Error(`Unknown: ${unknown.join(", ")}. Choices: ${Object.keys(TARGETS).join(", ")}.`);
 if (process.platform === "win32" && asked.some((name) => name.startsWith("mac")))
-  throw new Error("Make the Mac package on a Mac: a zip made on Windows loses the files' permission to run.");
+  throw new Error("Make the Mac package on a Mac or Linux: a zip made on Windows loses the files' permission to run.");
 if (!existsSync(join(dist, "client/index.html"))) throw new Error("Build the app first; see README.md.");
 mkdirSync(out, { recursive: true });
 const targets = (asked.length > 0 ? asked : process.platform === "win32" ? ["win-x64"] : ["mac-arm64", "win-x64"]) as Target[];
