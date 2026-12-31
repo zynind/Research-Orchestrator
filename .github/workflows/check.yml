@@ -1,0 +1,39 @@
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: t3code/package.json
+      - run: npm install --global pnpm@12.26.0
+      - uses: astral-sh/setup-uv@v7
+      # The research workflow test compiles a paper.
+      - run: |
+          mkdir -p ~/bin
+          curl -fsSL "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%40${TECTONIC}/tectonic-${TECTONIC}-x86_64-unknown-linux-musl.tar.gz" | tar -xz -C ~/bin
+        env:
+          TECTONIC: 0.17.0
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+        working-directory: t3code
+      - run: node --test upstream.test.ts
+      - run: node check.ts "$BASE"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}

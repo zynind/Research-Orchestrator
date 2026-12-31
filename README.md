@@ -20,7 +20,9 @@ A model from another provider reviews each stage of work when one is available, 
 | --- | --- |
 | `workflows/research.ts` | Coordinator: the order of stages, the agents' tasks, and the approval points |
 | `workflows/research/` | Memory, experiments, number and citation checks, and their tests |
-| `t3code/` | T3 Code (commit `8e08b98a`) with the Research page and auto route |
+| `t3code/` | T3 Code with the Research page and auto route |
+| `upstream.json`, `upstream.ts` | Which T3 Code version `t3code/` holds, and the tool that updates it |
+| `check.ts` | Checks everything that changed: format, types, translations, tests |
 | `Start.command`, `Start.bat` | Double-click to open the app on Mac or Windows |
 | `package.ts` | Makes ready-to-use zips to share |
 | `*.ps1` | PowerShell scripts for development on Windows |
@@ -129,7 +131,21 @@ codex mcp login undermind
 
 Without Undermind, the agents use web search.
 
+## Update T3 Code
+
+```
+node upstream.ts update
+```
+
+This merges the newest T3 Code into `t3code/` without committing, and names the files where both sides changed the same lines. `upstream.json` lists the T3 Code files that Research has to edit; all its other code is in files of its own. `node upstream.ts check` fails when any other T3 Code file differs, so that Research and T3 Code stay apart.
+
 ## Tests
+
+```
+node check.ts
+```
+
+This checks what changed since `origin/main`. GitHub runs it for every push and pull request. For the research workflow alone:
 
 ```
 node --test workflows/research/lib.test.ts workflows/research/flow.test.ts
