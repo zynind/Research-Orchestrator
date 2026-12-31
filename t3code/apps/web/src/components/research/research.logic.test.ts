@@ -6,12 +6,16 @@ import {
   agentWork,
   arrangeRuns,
   browsePath,
+  experimentInText,
+  experimentName,
   folderAbove,
   folderKey,
+  isNewerRelease,
   isUnread,
   modelLabel,
   paperTitle,
   metricNumbers,
+  readableName,
   researchActivity,
   researchAgents,
   researchDocuments,
@@ -19,10 +23,10 @@ import {
   researchFolder,
   researchNews,
   researchStages,
-  stageAtWork,
   stageOfStep,
   studyTitle,
   withInstruction,
+  workAtHand,
 } from "./research.logic";
 
 const step = (name: string, result: unknown = null, at = "2026-01-01T00:00:00.000Z") => ({
@@ -207,10 +211,57 @@ describe("titles", () => {
   });
 });
 
-describe("stageAtWork", () => {
-  it("names the stage while an experiment runs, and none while a person is asked", () => {
-    expect(stageAtWork({ detail: "sleep run/main-1/1/wait/2" }, false)).toBe("experiments");
-    expect(stageAtWork({ detail: "ask approve-design/1" }, false)).toBeNull();
+describe("workAtHand", () => {
+  const progress = (name: string) => ({
+    done: 1,
+    failed: 0,
+    step: { name, kind: "agent", status: "running", startedAt: "2026-01-01T03:00:00.000Z" },
+  });
+
+  it("is the experiment since its start while the run sleeps between two looks", () => {
+    const run = {
+      detail: "sleep run/pilot/1/wait/2",
+      progress: progress("run/pilot/1/wait/2"),
+    };
+    const steps = [step("run/pilot/1/start"), step("run/pilot/1/look/1", { status: "running" })];
+    expect(workAtHand(run, steps, false)).toEqual({
+      role: "run/pilot",
+      review: false,
+      since: "2026-01-01T00:00:00.000Z",
+    });
+  });
+
+  it("is the step while an agent works, and nothing while a person is asked", () => {
+    const run = { detail: "agent design/review/2", progress: progress("design/review/2") };
+    expect(workAtHand(run, [], true)).toEqual({
+      role: "design",
+      review: true,
+      since: "2026-01-01T03:00:00.000Z",
+    });
+    expect(workAtHand({ ...run, detail: "ask approve-design/1" }, [], false)).toBeNull();
+  });
+});
+
+describe("names from the agents' code", () => {
+  it("reads as words, and keeps what already does", () => {
+    expect(experimentName("pilot_prep")).toBe("Pilot prep");
+    expect(experimentInText("pilot_prep")).toBe("pilot prep");
+    expect(experimentName("main-tfidf-seed-1")).toBe("Main TFIDF seed 1");
+    expect(readableName("val.macro_f1")).toBe("Val · macro F1");
+    expect(readableName("Accuracy at lr 1e-5, 0.5 dropout")).toBe(
+      "Accuracy at lr 1e-5, 0.5 dropout",
+    );
+  });
+});
+
+describe("isNewerRelease", () => {
+  it("compares the date, then the number of that day", () => {
+    expect(isNewerRelease("2026-12-31.10", "2026-12-31.9")).toBe(true);
+    expect(isNewerRelease("2026-12-31.2", "2026-12-31")).toBe(true);
+    expect(isNewerRelease("2027-01-01", "2026-12-31.9")).toBe(true);
+    expect(isNewerRelease("2026-12-31", "2026-12-31")).toBe(false);
+    expect(isNewerRelease("2026-12-30.4", "2026-12-31")).toBe(false);
+    expect(isNewerRelease("nightly", "2026-12-31")).toBe(false);
   });
 });
 

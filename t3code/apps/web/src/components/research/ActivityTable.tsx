@@ -1,6 +1,6 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { WorkflowStep, WorkflowTurn } from "@t3tools/contracts/workflow";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useLocale, useMessages } from "gt-react";
 import { Fragment, type ReactNode } from "react";
 
 import { useEnvironmentSettings } from "../../hooks/useSettings";
@@ -12,13 +12,12 @@ import { useWorkName } from "./AgentChat";
 import { AgentIcon, useAgentProviders } from "./AgentIcon";
 import {
   agentWork,
+  experimentInText,
   modelLabel,
   researchActivity,
   type Activity,
   type ActivityWork,
 } from "./research.logic";
-
-const dayFormat = new Intl.DateTimeFormat("en", { weekday: "long", day: "numeric", month: "long" });
 
 function WithTooltip({
   label,
@@ -65,9 +64,9 @@ function useAgentActivity() {
     const work = nameOf(of, true);
     switch (type) {
       case "repair":
-        return gt`Find out why experiment ${{ id: of }} failed and repair it`;
+        return gt`Find out why experiment ${{ id: experimentInText(of) }} failed and repair it`;
       case "colab":
-        return gt`Run experiment ${{ id: of }} in Google Colab`;
+        return gt`Run experiment ${{ id: experimentInText(of) }} in Google Colab`;
       case "compare":
         return gt`Check which results the code changes affect`;
       case "review":
@@ -130,8 +129,8 @@ function useWorkText(environmentId: EnvironmentId) {
       case "experiment": {
         const name =
           work.attempt === 1
-            ? gt`Run experiment ${{ id: work.id }}`
-            : gt`Run experiment ${{ id: work.id }}, attempt ${{ attempt: work.attempt }}`;
+            ? gt`Run experiment ${{ id: experimentInText(work.id) }}`
+            : gt`Run experiment ${{ id: experimentInText(work.id) }}, attempt ${{ attempt: work.attempt }}`;
         return work.state === "failed"
           ? gt`${{ name }}: failed`
           : work.state === "lost"
@@ -175,6 +174,11 @@ export function ActivityTable({
     environmentId,
     (settings) => settings.timestampFormat,
   );
+  const dayFormat = new Intl.DateTimeFormat(useLocale(), {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
   const rows = researchActivity(steps, turns);
   if (rows.length === 0) {
     return (

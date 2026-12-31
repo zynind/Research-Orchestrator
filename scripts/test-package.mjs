@@ -54,6 +54,11 @@ try {
     await sleep(500);
   }
   console.log(`Opened after ${Math.round((Date.now() - started) / 1000)} seconds.`);
+  // A released zip knows its version, or the app never tells that there is a newer one.
+  if (process.env.GITHUB_REF_TYPE === "tag") {
+    const own = await (await fetch(new URL("/research-version.json", link))).json();
+    assert.equal(own.version, process.env.GITHUB_REF_NAME);
+  }
   const { chromium } = createRequire(join(process.cwd(), "x.js"))("playwright");
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });

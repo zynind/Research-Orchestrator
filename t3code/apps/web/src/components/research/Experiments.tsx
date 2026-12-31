@@ -8,7 +8,12 @@ import { cn } from "../../lib/utils";
 import { projectEnvironment } from "../../state/projects";
 import { useEnvironmentQuery } from "../../state/query";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
-import { metricNumbers, type ResearchExperiment } from "./research.logic";
+import {
+  experimentName,
+  metricNumbers,
+  readableName,
+  type ResearchExperiment,
+} from "./research.logic";
 
 const SHOWN_NUMBERS = 3;
 const LOG_LINES = 20;
@@ -146,7 +151,7 @@ function ExperimentRow({
       <TableRow>
         <TableCell className="align-top">
           {planned ? (
-            <span className="ms-5 font-mono text-xs">{experiment.id}</span>
+            <span className="ms-5">{experimentName(experiment.id)}</span>
           ) : (
             <button
               type="button"
@@ -155,7 +160,7 @@ function ExperimentRow({
               onClick={() => setOpen(!open)}
             >
               <ChevronRightIcon aria-hidden className={cn("size-4", open && "rotate-90")} />
-              <span className="font-mono text-xs">{experiment.id}</span>
+              <span>{experimentName(experiment.id)}</span>
             </button>
           )}
         </TableCell>
@@ -175,7 +180,7 @@ function ExperimentRow({
         <TableCell className="align-top">
           {numbers.slice(0, SHOWN_NUMBERS).map(([name, value]) => (
             <span key={name} className="flex justify-between gap-4 text-xs">
-              <span className="text-muted-foreground">{name}</span>
+              <span className="text-muted-foreground">{readableName(name)}</span>
               <span className="tabular-nums">{shortNumber.format(value)}</span>
             </span>
           ))}
@@ -223,7 +228,7 @@ function ExperimentDetail({
         <dl className="grid max-w-xl grid-cols-[1fr_auto] gap-x-6 gap-y-1">
           {numbers.map(([name, value]) => (
             <Fragment key={name}>
-              <dt className="break-all text-muted-foreground">{name}</dt>
+              <dt className="wrap-anywhere text-muted-foreground">{readableName(name)}</dt>
               <dd className="text-end tabular-nums">{value}</dd>
             </Fragment>
           ))}

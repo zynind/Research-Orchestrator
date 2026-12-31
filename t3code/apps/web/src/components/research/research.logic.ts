@@ -56,13 +56,23 @@ const STAGE_OF: ReadonlyArray<readonly [RegExp, ResearchStage]> = [
 export const stageOfStep = (name: string): ResearchStage | null =>
   STAGE_OF.find(([pattern]) => pattern.test(name.replace(/^memory\//, "")))?.[1] ?? null;
 
-/** The stage a run works on, also while it sleeps between two looks at a running experiment. */
-export function stageAtWork(
+/**
+ * The work a run is at and since when, or null while it does none. An experiment runs while the
+ * run itself sleeps between two looks at it, and counts from its own start.
+ */
+export function workAtHand(
   run: { readonly detail: string | null; readonly progress?: WorkflowRun["progress"] },
+  steps: Parameters<typeof researchExperiments>[0],
   working: boolean,
-): ResearchStage | null {
-  const step = working ? run.progress?.step?.name : /^sleep (.+)$/.exec(run.detail ?? "")?.[1];
-  return step === undefined ? null : stageOfStep(step);
+): (Pick<ResearchAgent, "role" | "review"> & { readonly since: string }) | null {
+  const experiment = /^sleep run\/([^/]+)\//.exec(run.detail ?? "")?.[1];
+  const step = run.progress?.step;
+  if (experiment === undefined) {
+    return working && step ? { ...roleOf(step.name), since: step.startedAt } : null;
+  }
+  const since =
+    researchExperiments(steps).find(({ id }) => id === experiment)?.startedAt ?? step?.startedAt;
+  return since === undefined ? null : { role: `run/${experiment}`, review: false, since };
 }
 
 /** Where each stage stands: the furthest one a step reached is current until the run completes. */
@@ -200,6 +210,30 @@ export function folderAbove(folder: string): string | null {
   return above === "" || /^[a-z]:$/i.test(above) ? path.slice(0, cut + 1) : above;
 }
 
+const ABBREVIATION =
+  /^(?:f1|f2|auc|auroc|auprc|roc|pr|mcc|mae|mse|rmse|r2|ece|iou|bleu|wer|cer|cv|oof|cpu|gpu|llm|vlm|cnn|rnn|lstm|svm|mlp|vit|bert|ocr|nlp|tfidf|lora|id|csv|json)$/i;
+
+const inWords = (name: string) =>
+  name
+    .replaceAll("_", " ")
+    .replace(/(?<=\p{L})\.(?=\p{L})/gu, " · ")
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => (ABBREVIATION.test(word) ? word.toUpperCase() : word))
+    .join(" ");
+
+/** A name from the agents' code as a person writes it: `val_macro_f1` is "Val macro F1". */
+export function readableName(name: string): string {
+  const words = inWords(name);
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** An experiment within a sentence. Its id names a folder, so it has no spaces. */
+export const experimentInText = (id: string) => inWords(id.replaceAll("-", " "));
+
+/** An experiment on its own, as in a table. */
+export const experimentName = (id: string) => readableName(id.replaceAll("-", " "));
+
 /** `known` with one more entry for `text`, kept as one list item however many lines it has. */
 export const withInstruction = (known: string, text: string) =>
   `${known.trim() === "" ? "" : `${known.trimEnd()}\n`}- ${text.trim().replaceAll(/\r?\n/g, "\n  ")}\n`;
@@ -213,6 +247,11 @@ export interface ResearchAgent {
   readonly review: boolean;
   readonly working: boolean;
 }
+
+const roleOf = (step: string) => {
+  const role = step.replace(/\/review\/\d+$/, "");
+  return { role, review: role !== step };
+};
 
 /** The run's agents in the order they started. One that several steps went back to is one agent. */
 export function researchAgents(
@@ -228,8 +267,7 @@ export function researchAgents(
       ...(known ?? {
         threadId: step.threadId,
         environmentId: step.environmentId,
-        role: step.name.replace(/\/review\/\d+$/, ""),
-        review: /\/review\/\d+$/.test(step.name),
+        ...roleOf(step.name),
       }),
       working: step.status === "running",
     });
@@ -362,6 +400,15 @@ export function studyTitle(
   }
   const found = /"title"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(result)?.[1];
   return found === undefined ? null : (JSON.parse(found) as string).trim() || null;
+}
+
+/** Whether the release `tag` came after `installed`. Both are a date, with .2, .3 later that day. */
+export function isNewerRelease(tag: string, installed: string): boolean {
+  const [latest, own] = [tag, installed].map((name) =>
+    /^(\d{4}-\d{2}-\d{2})(?:\.(\d+))?$/.exec(name),
+  );
+  if (!latest?.[1] || !own?.[1]) return false;
+  return latest[1] === own[1] ? Number(latest[2] ?? 1) > Number(own[2] ?? 1) : latest[1] > own[1];
 }
 
 /** One key for one folder. Windows ignores case and accepts both slashes; research.ps1 does the same. */

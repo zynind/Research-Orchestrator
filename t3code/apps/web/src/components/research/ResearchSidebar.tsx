@@ -1,14 +1,13 @@
-import type { WorkflowRunNode } from "@t3tools/client-runtime/workflows";
+import { workflowRunState, type WorkflowRunNode } from "@t3tools/client-runtime/workflows";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { PinIcon, PlusIcon } from "lucide-react";
+import { PlusIcon } from "lucide-react";
 import { useState } from "react";
 
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { isElectron } from "../../env";
 import { useNowAfterDeadlines } from "../../hooks/useDeadline";
-import { cn } from "../../lib/utils";
 import { SidebarChromeFooter, SidebarChromeHeader } from "../sidebar/SidebarChrome";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import {
@@ -19,12 +18,11 @@ import {
   SidebarMenuItem,
   useSidebarMobile,
 } from "../ui/sidebar";
-import { useWorkflowRunPhase, WORKFLOW_TONE_TEXT } from "../workflows/WorkflowRunProgress";
 import { RenameInput } from "./RenameInput";
-import { arrangeRuns, stageAtWork } from "./research.logic";
+import { arrangeRuns, workAtHand } from "./research.logic";
+import { RunCard } from "./RunCard";
 import { useResearchActions } from "./useResearchActions";
 import { useResearchEnvironmentId, useResearchRuns } from "./useResearchRuns";
-import { useStageLabels } from "./useStageLabels";
 
 export function ResearchSidebar() {
   const environmentId = useResearchEnvironmentId();
@@ -47,13 +45,20 @@ function ResearchList({ environmentId }: { readonly environmentId: EnvironmentId
   const { nodes, error } = useResearchRuns(environmentId);
   const actions = useResearchActions(environmentId);
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [shown, setShown] = useState({ snoozed: false, settled: false });
+  const [shown, setShown] = useState({ working: true, snoozed: false, settled: false });
   const nowMs = useNowAfterDeadlines(
     Object.values(actions.entries).flatMap(({ snoozedUntil }) =>
       snoozedUntil === undefined ? [] : [Date.parse(snoozedUntil)],
     ),
   );
-  const sections = arrangeRuns(nodes, actions.entries, nowMs);
+  const { active, ...arranged } = arrangeRuns(nodes, actions.entries, nowMs);
+  const isWorking = (node: WorkflowRunNode) =>
+    workAtHand(node.run, [], workflowRunState(node).tone === "working") !== null;
+  const sections = {
+    ...arranged,
+    active: active.filter((node) => !isWorking(node)),
+    working: active.filter(isWorking),
+  };
 
   const open = (node?: WorkflowRunNode) => {
     if (isMobile) setOpenMobile(false);
@@ -83,6 +88,7 @@ function ResearchList({ environmentId }: { readonly environmentId: EnvironmentId
             </div>
           ) : (
             <RunButton
+              environmentId={environmentId}
               node={node}
               title={actions.titleOf(node)}
               active={active}
@@ -98,7 +104,7 @@ function ResearchList({ environmentId }: { readonly environmentId: EnvironmentId
         </SidebarMenuItem>
       );
     });
-  const shelf = (name: "snoozed" | "settled", label: string) => {
+  const shelf = (name: "working" | "snoozed" | "settled", label: string) => {
     const group = sections[name];
     if (group.length === 0) return null;
     const expanded = shown[name] || group.some(({ run }) => run.runId === openRun);
@@ -133,6 +139,7 @@ function ResearchList({ environmentId }: { readonly environmentId: EnvironmentId
         </SidebarMenu>
         {error === null ? null : <p className="px-2 py-1 text-xs text-destructive">{error}</p>}
       </SidebarGroup>
+      {shelf("working", gt({ context: "sidebar section" })`Working`)}
       {shelf("snoozed", gt({ context: "thread status" })`Snoozed`)}
       {shelf("settled", gt({ context: "thread status" })`Settled`)}
     </>
@@ -140,6 +147,7 @@ function ResearchList({ environmentId }: { readonly environmentId: EnvironmentId
 }
 
 function RunButton({
+  environmentId,
   node,
   title,
   active,
@@ -149,6 +157,7 @@ function RunButton({
   onRename,
   onMenu,
 }: {
+  readonly environmentId: EnvironmentId;
   readonly node: WorkflowRunNode;
   readonly title: string;
   readonly active: boolean;
@@ -161,14 +170,9 @@ function RunButton({
     source: ReturnType<typeof contextMenuSourceOf>,
   ) => void;
 }) {
-  const gt = useGT();
-  const stages = useStageLabels();
-  // The run's own change time: a row does not tick, so it never calls a quiet run stalled.
-  const phase = useWorkflowRunPhase(node, Date.parse(node.run.updatedAt));
-  const stage = stageAtWork(node.run, phase.tone === "working");
   return (
     <SidebarMenuButton
-      size="lg"
+      className="h-auto"
       isActive={active}
       onClick={onOpen}
       onDoubleClick={onRename}
@@ -184,22 +188,13 @@ function RunButton({
         );
       }}
     >
-      <span className="flex min-w-0 flex-1 flex-col text-left">
-        <span dir="auto" className={cn("truncate", unread && "font-semibold text-foreground")}>
-          {title}
-        </span>
-        <span className={cn("truncate text-xs", WORKFLOW_TONE_TEXT[phase.tone])}>
-          {stage === null ? phase.text : stages[stage]}
-        </span>
-      </span>
-      {pinned ? <PinIcon aria-label={gt`Pinned`} /> : null}
-      {unread ? (
-        <span
-          role="img"
-          aria-label={gt({ context: "research with news" })`Unread`}
-          className="size-2 shrink-0 rounded-full bg-primary"
-        />
-      ) : null}
+      <RunCard
+        environmentId={environmentId}
+        node={node}
+        title={title}
+        pinned={pinned}
+        unread={unread}
+      />
     </SidebarMenuButton>
   );
 }

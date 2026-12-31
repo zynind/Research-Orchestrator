@@ -121,7 +121,7 @@ const common = (project: string) => `You are one of several agents working on th
 - A download must continue where it stopped when it is started again, and must give up and retry when no data arrives for a minute. Check the size or checksum of the file before you use it.
 - Stop only processes you started yourself, by their process id. Never stop one by its name (pkill, killall): the person and the coordinator run programs on this computer too.`;
 
-const RULES = `Each experiment has an id (letters, digits, - and _), a phase (pilot or main), its purpose, one shell command that runs from the project folder, and maxHours, a hard time limit.
+const RULES = `Each experiment has an id (letters, digits, - and _; people read it as its name, so use whole words, such as prepare-pilot-data), a phase (pilot or main), its purpose, one shell command that runs from the project folder, and maxHours, a hard time limit.
 
 - The command must work unattended and use the environment the code sets up, such as "uv run python experiments/train.py --condition A --seed 1".
 - It gets the folder RESEARCH_RUN_DIR and must write metrics.json there as its last action: plain JSON with every number the analysis needs. Without that file the experiment counts as failed. Its key "summary" is an object with the few numbers that matter most, under short plain names, such as {"macro_f1 raw": 0.81}.
@@ -182,8 +182,10 @@ const PARTS = [
 
 const part = (heading: string, lines: ReadonlyArray<string>) =>
   lines.length === 0 ? "" : `**${heading}**\n\n${list(lines)}`;
+/** An id as a person reads it, as the app shows it too. */
+const readable = (id: string) => id.charAt(0).toUpperCase() + id.slice(1).replace(/[-_]+/g, " ");
 const experimentsPart = (heading: string, experiments: ReadonlyArray<typeof Experiment.Type>) => {
-  const shown = experiments.slice(0, 8).map(({ id, purpose }) => `\`${id}\`: ${purpose}`);
+  const shown = experiments.slice(0, 8).map(({ id, purpose }) => `**${readable(id)}**: ${purpose}`);
   const hours = experiments.reduce((total, { maxHours }) => total + maxHours, 0);
   return part(`${heading}: ${experiments.length}, at most ${Number(hours.toFixed(1))} hours`, [
     ...shown,
@@ -376,7 +378,7 @@ workflow(
       );
       const ran = yield* agent(`${base}/${attempt}/colab`, {
         ...(thread === undefined
-          ? { ...options, title: `Colab experiment: ${experiment.id}` }
+          ? { ...options, title: `Colab experiment: ${readable(experiment.id)}` }
           : { thread, timeout: options.timeout }),
         quiet: "30 minutes",
         brief: brief(

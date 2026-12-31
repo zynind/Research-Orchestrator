@@ -131,7 +131,7 @@ test("a study runs from its plan to a compiled paper", async () => {
   );
   assert.deepEqual(turns, turns.map((_, index) => index), "reviewers take turns");
   assert.deepEqual(Object.keys(asked), ["approve-design/1", "approve-main", "approve-paper/1"]);
-  assert.match(asked["approve-design/1"].data.body, /`m`: m/);
+  assert.match(asked["approve-design/1"].data.body, /\*\*M\*\*: m/);
   assert.match(readFileSync(join(dir, "paper/numbers.tex"), "utf8"), /resAcc.*0\.50/);
 });
 

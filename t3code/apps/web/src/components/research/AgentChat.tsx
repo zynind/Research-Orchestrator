@@ -11,16 +11,23 @@ import { AgentIcon } from "./AgentIcon";
 import { ResearchQuestion } from "./ResearchDocuments";
 import {
   agentToFollow,
+  experimentInText,
+  readableName,
   researchAgents,
   researchExperiments,
+  stageOfStep,
   type ResearchAgent,
 } from "./research.logic";
+import { useStageLabels } from "./useStageLabels";
+import { Elapsed, WorkingIcon } from "./Working";
 
 /** A piece of work in words. `role` is its step without the review round; `part` names one part. */
 export function useWorkName() {
   const gt = useGT();
+  const stages = useStageLabels();
   return (role: string, part: boolean): string => {
     const [first = role, second] = role.split("/");
+    const stage = stageOfStep(role);
     const names: Record<string, string> = {
       assess: gt`Plan evaluation`,
       design: gt`Experiment design`,
@@ -37,7 +44,7 @@ export function useWorkName() {
       citations: gt`Citations`,
       compile: gt`Paper layout`,
       code: role.endsWith("/compare") ? gt`Effect of code changes` : gt`Code changes`,
-      run: gt`Experiment ${{ id: second ?? "" }}`,
+      run: gt`Experiment ${{ id: experimentInText(second ?? "") }}`,
     };
     const parts: Record<string, string> = {
       data: gt`Data and preprocessing`,
@@ -46,15 +53,17 @@ export function useWorkName() {
     };
     // One agent writes all the parts; each has its own reviewer.
     return (
-      (part && first === "implement" ? parts[second ?? ""] : undefined) ?? names[first] ?? role
+      (part && first === "implement" ? parts[second ?? ""] : undefined) ??
+      names[first] ??
+      (stage === null ? readableName(first) : stages[stage])
     );
   };
 }
 
-function useAgentLabel() {
+export function useAgentLabel() {
   const gt = useGT();
   const nameOf = useWorkName();
-  return ({ role, review }: ResearchAgent): string =>
+  return ({ role, review }: Pick<ResearchAgent, "role" | "review">): string =>
     review ? gt`Review: ${{ work: nameOf(role, true) }}` : nameOf(role, false);
 }
 
@@ -176,13 +185,16 @@ export function AgentChat({
           </div>
         )}
         {experiment === undefined ? null : (
-          <div
-            role="status"
-            className="flex items-center justify-between gap-3 border-b px-4 py-2 text-sm"
-          >
+          <div role="status" className="flex items-center gap-2 border-b px-4 py-2 text-sm">
+            <WorkingIcon />
             <span className="min-w-0 truncate">
-              {gt`Running experiment ${{ id: experiment.id }}`}
+              {gt`Running experiment ${{ id: experimentInText(experiment.id) }}`}
             </span>
+            {experiment.startedAt === null ? null : (
+              <span className="me-auto shrink-0 text-xs text-muted-foreground">
+                <Elapsed environmentId={environmentId} since={experiment.startedAt} />
+              </span>
+            )}
             <Button size="sm" variant="outline" onClick={onExperiments}>
               <T>View</T>
             </Button>
