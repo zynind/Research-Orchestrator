@@ -24,26 +24,26 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - run: ./Open-Mac.command --build-only
-      - uses: actions/cache@v5
+      - uses: actions/cache@v6
         with:
           path: release/.latex
           key: latex-${{ hashFiles('scripts/latex/*') }}
       - run: tools/node scripts/package.ts mac-arm64 mac-x64 win-x64
       - run: ls -lh release
       # One each, so that a test downloads only its own.
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: package-win-x64
           path: release/*-win-x64.zip
           compression-level: 0
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: package-mac-arm64
           path: release/*-mac-arm64.zip
           compression-level: 0
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: package-mac-x64
           path: release/*-mac-x64.zip
@@ -62,10 +62,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           sparse-checkout: scripts
-      - uses: actions/download-artifact@v6
+      - uses: actions/download-artifact@v8
         if: ${{ !inputs.release }}
         with:
           name: package-${{ matrix.target }}
@@ -76,7 +76,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
       - run: npm install --no-save playwright@1.64.1 && npx playwright install --only-shell chromium
       - run: node scripts/test-package.mjs packages/Research-Orchestrator-${{ matrix.target }}.zip shots --new-user
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: shots-${{ matrix.target }}
@@ -89,7 +89,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v6
+      - uses: actions/download-artifact@v8
         with:
           pattern: package-*
           merge-multiple: true
