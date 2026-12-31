@@ -14,13 +14,19 @@ import { T, useGT, useMessages } from "gt-react";
 import { FolderOpenIcon } from "lucide-react";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 
-import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
+import {
+  updateClientSettings,
+  useClientSettings,
+  useEnvironmentSettings,
+  useUpdateEnvironmentSettings,
+} from "../../hooks/useSettings";
 import { cn, newProjectId } from "../../lib/utils";
 import { useProjects } from "../../state/entities";
 import { useEnvironmentProvidersIgnoringCheckedAt } from "../../state/environments";
 import { projectEnvironment } from "../../state/projects";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { unlockNotificationAudio } from "../../threadNotifications";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
@@ -70,6 +76,34 @@ function Row({
       <Label {...(htmlFor === undefined ? {} : { htmlFor })}>{label}</Label>
       <div className="min-w-0">{children}</div>
     </div>
+  );
+}
+
+/** Off until the person turns it on, as the browser asks for their permission. */
+function NotifyMe({ id }: { readonly id: string }) {
+  const mode = useClientSettings((settings) => settings.notificationMode);
+  const [refused, setRefused] = useState(false);
+  const change = async (on: boolean) => {
+    setRefused(false);
+    if (!on) return updateClientSettings({ notificationMode: "off" });
+    unlockNotificationAudio();
+    const allowed =
+      typeof Notification !== "undefined" &&
+      (await Notification.requestPermission().catch(() => "denied")) === "granted";
+    setRefused(!allowed);
+    return updateClientSettings({
+      notificationMode: allowed ? "notifications-and-sound" : "sound",
+    });
+  };
+  return (
+    <>
+      <Switch id={id} checked={mode !== "off"} onCheckedChange={(on) => void change(on)} />
+      {refused ? (
+        <p role="status" className="mt-1.5 text-sm text-warning-foreground">
+          <T>Your browser blocks notifications, so you will only hear a sound.</T>
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -349,6 +383,9 @@ function NewResearchForm({ environmentId, onStarted }: NewResearchProps) {
           checked={checkpoints}
           onCheckedChange={(checked) => editNewResearch({ checkpoints: Boolean(checked) })}
         />
+      </Row>
+      <Row label={gt`Notify me when needed`} htmlFor={`${id}-notify`}>
+        <NotifyMe id={`${id}-notify`} />
       </Row>
       <Row label={gt`Models`}>
         <div className="flex min-w-0 items-center gap-3 text-sm">

@@ -72,7 +72,7 @@ You are asked to approve at three points: the design, after the pilot, and the p
 - **Progress**: a table of time, agent, and activity, including usage limits and who took over. The details of every step are below it.
 - **Experiments**: status, duration, and results. Open a row for all its numbers and the end of its log.
 - **Paper** and **Documents**: the paper's PDF, and the shared memory, plan evaluation, design, ideas tried, literature, and final analysis.
-- An approval card has buttons that open the documents it is about. The app tells you when a study needs a decision, pauses, or finishes. For sound and desktop notifications, use Settings > Preferences.
+- An approval card has buttons that open the documents it is about. The app tells you when a study needs a decision, pauses, or finishes. For sound and desktop notifications, turn on **Notify me when needed** in the form, or use Settings > Preferences.
 - Drag a study in the list to move it. Among the pinned ones, it is pinned too.
 - Right-click a research, or use the three-dot button beside its title: pin, snooze, settle, rename, automatic title, open folder, copy path, research again, cancel, and remove from the list. Removing it from the list does not delete the research folder.
 
