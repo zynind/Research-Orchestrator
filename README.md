@@ -4,14 +4,21 @@ Automated research from a research plan to a paper in PDF, built on [T3 Code](ht
 
 The agents use their official CLIs (Claude Code, Codex, Antigravity) with your subscriptions, at no API cost.
 
-## Open it
+## Download and open
 
-- **Windows**: double-click `Open-Windows.bat`
-- **Mac**: double-click `Open-Mac.command`
+1. Download the zip for your computer:
+   - [**Windows**](https://github.com/zynind/Research-Orchestrator/releases/latest/download/Research-Orchestrator-win-x64.zip)
+   - [**Mac with an Apple chip**](https://github.com/zynind/Research-Orchestrator/releases/latest/download/Research-Orchestrator-mac-arm64.zip) (M1 or later)
+   - [**Mac with an Intel chip**](https://github.com/zynind/Research-Orchestrator/releases/latest/download/Research-Orchestrator-mac-x64.zip)
+2. Extract it. On Windows: right-click the zip > **Extract All**.
+3. Double-click **Open-Windows** or **Open-Mac**. The browser opens by itself.
 
-The first time it installs and builds the app, which takes a few minutes. Then the browser opens by itself. Keep the window open while you use the app; close it to stop. Double-click again to get back to a running app.
+Nothing else has to be installed. The app finds Claude, Codex, and Gemini on your computer by itself. If you have none yet, its first page installs one and signs you in. Keep the window open while you use the app; close it to stop.
 
-What has to be on the computer first is under [Install from source](#install-from-source). A zip that someone [shared with you](#share-it-with-someone) already contains it.
+If your computer blocks it the first time, because the zip is not signed:
+
+- **Windows**: More info > Run anyway
+- **Mac**: System Settings > Privacy & Security > Open Anyway, then double-click again
 
 ## How it works
 
@@ -31,27 +38,14 @@ A model from another provider reviews each stage of work when one is available, 
 | `workflows/research/` | Memory, experiments, number and citation checks, and their tests |
 | `t3code/` | T3 Code with the Research page and auto route |
 | `Open-Windows.bat`, `Open-Mac.command` | Open the app |
+| `bundled/` | Node, uv, and Tectonic for Windows and Mac, so that nothing has to be installed first |
 | `scripts/` | Tools for development: check, update T3 Code, make zips, start a study from the terminal |
 
 T3 Code's `.repos` folder is left out because it only holds copies of reference code.
 
-## Share it with someone
+## Open it from this repo
 
-```
-node scripts/package.ts
-```
-
-This makes `release/Research-Orchestrator-mac-arm64.zip` and `release/Research-Orchestrator-win-x64.zip`, which contain the app, Node, uv, and Tectonic. For Intel Macs: `node scripts/package.ts mac-x64`. Mac packages can only be made on a Mac. Open the app once before, so that it is built from the current code.
-
-The recipient extracts the zip and double-clicks `Open-Mac.command` (Mac) or `Open-Windows.bat` (Windows). They still need to install one agent CLI and sign in with their own account. `READ-ME-FIRST.txt` has the instructions.
-
-Share the zips from `release/`, not this repo's folder: `.t3-dev` in the repo holds your credentials. A package keeps its data in `~/.research-orchestrator`, outside its own folder.
-
-## Install from source
-
-You need a Mac or Windows computer, Git, Node.js 26 or later, [uv](https://docs.astral.sh/uv/), and [Tectonic](https://tectonic-typesetting.github.io). Install and sign in to at least one agent CLI: Claude Code, Codex, or Antigravity.
-
-Then get the code, and double-click `Open-Windows.bat` or `Open-Mac.command` in its folder:
+Get the code with **Code > Download ZIP** or Git, and double-click `Open-Windows.bat` or `Open-Mac.command` in its folder. The first time it downloads what the build needs and builds the app, which takes a few minutes.
 
 ```
 git clone -c core.longpaths=true https://github.com/zynind/Research-Orchestrator.git
@@ -121,13 +115,22 @@ codex mcp login undermind
 
 Without Undermind, the agents use web search.
 
+## Make a release
+
+```
+git tag v2027.1.1
+git push origin v2027.1.1
+```
+
+GitHub then builds the three zips, opens each on a clean computer, and publishes them when that works. To make a zip here: `node scripts/package.ts`; it lands in `release/`. Never share this folder itself: `.t3-dev` holds your credentials. The zips keep their data in `~/.research-orchestrator`.
+
 ## Update T3 Code
 
 ```
 node scripts/upstream.ts update
 ```
 
-This merges the newest T3 Code into `t3code/` without committing, and names the files where both sides changed the same lines. `scripts/upstream.json` lists the T3 Code files that Research has to edit; all its other code is in files of its own. `node scripts/upstream.ts check` fails when any other T3 Code file differs, so that Research and T3 Code stay apart.
+Run `node scripts/bundle.mjs` afterwards when T3 Code asks for a newer Node. The update merges the newest T3 Code into `t3code/` without committing, and names the files where both sides changed the same lines. `scripts/upstream.json` lists the T3 Code files that Research has to edit; all its other code is in files of its own. `node scripts/upstream.ts check` fails when any other T3 Code file differs, so that Research and T3 Code stay apart.
 
 ## Tests
 
@@ -143,7 +146,7 @@ node --test workflows/research/lib.test.ts workflows/research/flow.test.ts
 
 `flow.test.ts` runs the whole workflow with scripted agents, without using any quota.
 
-A small study has run from plan to paper with Claude Haiku 5.5 and GPT-6-Luna, with its experiments on a Mac. Not yet tested against the real services: experiments on Colab and RunPod, Undermind search, and switching models when a quota really runs out. The search for a better method, the further analyses, and the comparison of drafts have run only with scripted agents. The Windows package made by `package.ts` has not been tried on Windows yet. The T3 Code mobile app has no research page yet.
+A small study has run from plan to paper with Claude Haiku 5.5 and GPT-6-Luna, with its experiments on a Mac. Not yet tested against the real services: experiments on Colab and RunPod, Undermind search, and switching models when a quota really runs out. The search for a better method, the further analyses, and the comparison of drafts have run only with scripted agents. The T3 Code mobile app has no research page yet.
 
 ## What comes from other projects
 

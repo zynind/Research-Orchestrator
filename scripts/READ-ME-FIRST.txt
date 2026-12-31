@@ -1,24 +1,16 @@
 RESEARCH ORCHESTRATOR
 
-1. Extract the whole zip to a normal folder. On Windows choose a short path, such as C:\Research.
-2. Double-click:
-   - Mac:     Open-Mac.command
-   - Windows: Open-Windows.bat
-3. The browser opens by itself. Keep the terminal window open while you use the app.
+1. Extract the whole zip. On Windows: right-click it > Extract All.
+2. Double-click Open-Windows or Open-Mac.
+3. The browser opens by itself. Keep the other window open while you use the app.
 
-ONCE, BEFORE YOUR FIRST RESEARCH
-Install at least one agent and sign in with your own account. Two or more are better:
-they review each other's work, and one takes over when another runs out of quota.
-   - Claude Code: https://claude.com/claude-code
-   - Codex:       https://developers.openai.com/codex
-   - Antigravity: https://antigravity.google
-Then close this app and open it again.
+Nothing else has to be installed. The app finds Claude, Codex, and Gemini on your
+computer. If you have none, its first page installs one and signs you in with your
+own account. Two are better: they review each other's work.
 
 IF IT IS BLOCKED THE FIRST TIME (this package is not signed)
-   - Mac:     System Settings > Privacy & Security > Open Anyway, then double-click again.
-              Once allowed, Open-Mac.command removes the download mark from this folder's files.
    - Windows: More info > Run anyway.
+   - Mac:     System Settings > Privacy & Security > Open Anyway, then double-click again.
 
-The agents, Python packages, and LaTeX packages still need an internet connection.
-The app's data and sign-ins are stored in .research-orchestrator in your home folder,
-not in this folder.
+Research needs the internet. Your data and sign-ins are in the folder .research-orchestrator
+in your home folder, not in this one, so you can replace this folder with a newer version.
