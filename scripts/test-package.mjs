@@ -63,14 +63,19 @@ try {
   if (process.argv.includes("--new-user")) {
     await page.getByRole("heading", { name: "Welcome" }).waitFor({ timeout: 60_000 });
     await page.screenshot({ path: join(shots, "1-welcome.png") });
-    await page.getByRole("button", { name: "Install", exact: true }).first().click();
+    const installs = page.getByRole("button", { name: "Install", exact: true });
+    assert.equal(await installs.count(), 2, "Claude and Codex are offered");
+    // Both at once. Each is ready when its button to sign in can be used, which it cannot during the install.
+    await installs.first().click();
+    await installs.last().click();
     await sleep(3_000);
     await page.screenshot({ path: join(shots, "2-installing.png") });
-    try {
-      await page.getByRole("button", { name: /^(Sign in|Use browser)/ }).first().waitFor({ timeout: 240_000 });
-    } finally {
-      await page.screenshot({ path: join(shots, "3-sign-in.png") });
-    }
+    const signIns = page.getByRole("button", { name: /^Sign in/, disabled: false });
+    const from = Date.now();
+    while ((await signIns.count()) < 2 && Date.now() - from < 300_000) await sleep(1_000);
+    await page.screenshot({ path: join(shots, "3-sign-in.png") });
+    assert.equal(await signIns.count(), 2, (await page.locator("body").innerText()).slice(0, 2_000));
+    console.log(`Claude and Codex were installed after ${Math.round((Date.now() - from) / 1000)} seconds.`);
   } else {
     await page.getByRole("heading", { name: /New research|Welcome/ }).waitFor({ timeout: 60_000 });
     await page.screenshot({ path: join(shots, "1.png") });

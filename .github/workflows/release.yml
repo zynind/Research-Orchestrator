@@ -6,12 +6,17 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      release:
+        description: Only test the zips of this release, such as v2026.12.31
+        default: ""
 
 permissions:
   contents: read
 
 jobs:
   build:
+    if: ${{ !inputs.release }}
     # Only a Mac keeps the permissions of the Mac files.
     runs-on: macos-15
     timeout-minutes: 90
@@ -32,6 +37,7 @@ jobs:
 
   test:
     needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || inputs.release) }}
     strategy:
       fail-fast: false
       matrix:
@@ -49,9 +55,14 @@ jobs:
         with:
           node-version: 26
       - uses: actions/download-artifact@v6
+        if: ${{ !inputs.release }}
         with:
           name: packages
           path: packages
+      - if: ${{ inputs.release }}
+        run: gh release download ${{ inputs.release }} --pattern "*${{ matrix.target }}.zip" --dir packages
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: npm install --no-save playwright@1.64.1 && npx playwright install chromium
       - run: node scripts/test-package.mjs packages/Research-Orchestrator-${{ matrix.target }}.zip shots --new-user
       - uses: actions/upload-artifact@v5
