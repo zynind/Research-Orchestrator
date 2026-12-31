@@ -1,13 +1,19 @@
-import { workflowRunState, type WorkflowRunNode } from "@t3tools/client-runtime/workflows";
+import { DndContext, closestCenter, useSensor, useSensors } from "@dnd-kit/core";
+import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-kit/modifiers";
+import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import type { WorkflowRunNode } from "@t3tools/client-runtime/workflows";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { PlusIcon } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { isElectron } from "../../env";
 import { useNowAfterDeadlines } from "../../hooks/useDeadline";
+import { cn } from "../../lib/utils";
+import { SidebarPointerSensor } from "../Sidebar.pointer";
 import { SidebarChromeFooter, SidebarChromeHeader } from "../sidebar/SidebarChrome";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import {
@@ -19,10 +25,12 @@ import {
   useSidebarMobile,
 } from "../ui/sidebar";
 import { RenameInput } from "./RenameInput";
-import { arrangeRuns, workAtHand } from "./research.logic";
+import { arrangeRuns } from "./research.logic";
 import { RunCard } from "./RunCard";
 import { useResearchActions } from "./useResearchActions";
 import { useResearchEnvironmentId, useResearchRuns } from "./useResearchRuns";
+
+const DRAG = { distance: 6, commitReleasePosition: true, onAttach: () => {}, onFinish: () => {} };
 
 export function ResearchSidebar() {
   const environmentId = useResearchEnvironmentId();
@@ -45,20 +53,16 @@ function ResearchList({ environmentId }: { readonly environmentId: EnvironmentId
   const { nodes, error } = useResearchRuns(environmentId);
   const actions = useResearchActions(environmentId);
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [shown, setShown] = useState({ working: true, snoozed: false, settled: false });
+  const [shown, setShown] = useState({ snoozed: false, settled: false });
   const nowMs = useNowAfterDeadlines(
     Object.values(actions.entries).flatMap(({ snoozedUntil }) =>
       snoozedUntil === undefined ? [] : [Date.parse(snoozedUntil)],
     ),
   );
-  const { active, ...arranged } = arrangeRuns(nodes, actions.entries, nowMs);
-  const isWorking = (node: WorkflowRunNode) =>
-    workAtHand(node.run, [], workflowRunState(node).tone === "working") !== null;
-  const sections = {
-    ...arranged,
-    active: active.filter((node) => !isWorking(node)),
-    working: active.filter(isWorking),
-  };
+  const sections = arrangeRuns(nodes, actions.entries, nowMs);
+  const idsOf = (group: ReadonlyArray<WorkflowRunNode>) => group.map(({ run }) => run.runId);
+  const movable = { pinned: idsOf(sections.pinned), active: idsOf(sections.active) };
+  const sensors = useSensors(useSensor(SidebarPointerSensor, DRAG));
 
   const open = (node?: WorkflowRunNode) => {
     if (isMobile) setOpenMobile(false);
@@ -70,12 +74,15 @@ function ResearchList({ environmentId }: { readonly environmentId: EnvironmentId
     if (node) actions.markSeen(node);
     void navigate({ to: "/research", search: node === undefined ? {} : { run: node.run.runId } });
   };
-  const rows = (group: ReadonlyArray<WorkflowRunNode>) =>
+  const rows = (
+    group: ReadonlyArray<WorkflowRunNode>,
+    Item: typeof SidebarMenuItem | typeof MovableItem,
+  ) =>
     group.map((node) => {
       const { runId } = node.run;
       const active = runId === openRun;
       return (
-        <SidebarMenuItem key={runId}>
+        <Item key={runId} id={runId}>
           {renaming === runId ? (
             <div className="px-2 py-2.5">
               <RenameInput
@@ -101,10 +108,10 @@ function ResearchList({ environmentId }: { readonly environmentId: EnvironmentId
               }
             />
           )}
-        </SidebarMenuItem>
+        </Item>
       );
     });
-  const shelf = (name: "working" | "snoozed" | "settled", label: string) => {
+  const shelf = (name: "snoozed" | "settled", label: string) => {
     const group = sections[name];
     if (group.length === 0) return null;
     const expanded = shown[name] || group.some(({ run }) => run.runId === openRun);
@@ -117,7 +124,9 @@ function ResearchList({ environmentId }: { readonly environmentId: EnvironmentId
         >
           {label}
         </CollapsibleSectionHeader>
-        {expanded ? <SidebarMenu aria-label={label}>{rows(group)}</SidebarMenu> : null}
+        {expanded ? (
+          <SidebarMenu aria-label={label}>{rows(group, SidebarMenuItem)}</SidebarMenu>
+        ) : null}
       </SidebarGroup>
     );
   };
@@ -134,15 +143,46 @@ function ResearchList({ environmentId }: { readonly environmentId: EnvironmentId
               </span>
             </SidebarMenuButton>
           </SidebarMenuItem>
-          {rows(sections.pinned)}
-          {rows(sections.active)}
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            modifiers={[restrictToVerticalAxis, restrictToFirstScrollableAncestor]}
+            onDragEnd={({ active, over }) => {
+              if (over) actions.drop(movable, String(active.id), String(over.id));
+            }}
+          >
+            <SortableContext
+              items={[...movable.pinned, ...movable.active]}
+              strategy={verticalListSortingStrategy}
+            >
+              {rows(sections.pinned, MovableItem)}
+              {rows(sections.active, MovableItem)}
+            </SortableContext>
+          </DndContext>
         </SidebarMenu>
         {error === null ? null : <p className="px-2 py-1 text-xs text-destructive">{error}</p>}
       </SidebarGroup>
-      {shelf("working", gt({ context: "sidebar section" })`Working`)}
       {shelf("snoozed", gt({ context: "thread status" })`Snoozed`)}
       {shelf("settled", gt({ context: "thread status" })`Settled`)}
     </>
+  );
+}
+
+/** A study that can be dragged up and down. */
+function MovableItem({ id, children }: { readonly id: string; readonly children?: ReactNode }) {
+  const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
+  return (
+    <li
+      ref={setNodeRef}
+      {...listeners}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      className={cn(
+        "group/menu-item relative",
+        isDragging && "z-10 rounded-lg bg-sidebar shadow-md",
+      )}
+    >
+      {children}
+    </li>
   );
 }
 

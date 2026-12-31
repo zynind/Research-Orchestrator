@@ -1,4 +1,5 @@
 import { isProviderCheckPending } from "@t3tools/client-runtime/state/provider-instance-display";
+import { planPinnedReorder } from "@t3tools/client-runtime/state/thread-sort";
 import type { McpServerConfig } from "@t3tools/contracts/agentTools";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ServerProvider } from "@t3tools/contracts/server";
@@ -358,7 +359,39 @@ export function arrangeRuns<Node extends { readonly run: ListedRun }>(
           : "active";
     sections[section].push(node);
   }
+  const orderOf = (node: Node) => entries[node.run.runId]?.order ?? "";
+  const byOrder = (a: Node, b: Node) =>
+    orderOf(a) < orderOf(b) ? -1 : orderOf(a) > orderOf(b) ? 1 : 0;
+  sections.pinned.sort(byOrder);
+  sections.active.sort(byOrder);
   return sections;
+}
+
+/** What to save after a run is dropped on another: it takes that place, and is pinned if that one is. */
+export function dropRun(
+  { pinned, active }: Readonly<Record<"pinned" | "active", ReadonlyArray<string>>>,
+  entries: Readonly<Record<string, WorkflowRunEntry>>,
+  movedId: string,
+  overId: string,
+): Record<string, WorkflowRunEntry> {
+  const ids = [...pinned, ...active];
+  const from = ids.indexOf(movedId);
+  const to = ids.indexOf(overId);
+  if (from === -1 || to === -1 || from === to) return {};
+  const pins = pinned.includes(overId);
+  const orderedIds = ids
+    .toSpliced(from, 1)
+    .toSpliced(to, 0, movedId)
+    .filter((id) => id === movedId || pinned.includes(id) === pins);
+  const saved = Object.fromEntries(
+    planPinnedReorder({
+      orderedIds,
+      keysById: new Map(orderedIds.map((id) => [id, entries[id]?.order])),
+      movedId,
+    }).map(({ id, orderKey }) => [id, { ...entries[id], order: orderKey }]),
+  );
+  const { pinned: _, ...moved } = saved[movedId] ?? { ...entries[movedId] };
+  return { ...saved, [movedId]: pins ? { ...moved, pinned: true } : moved };
 }
 
 /** The title a LaTeX paper gives itself, as plain text. */

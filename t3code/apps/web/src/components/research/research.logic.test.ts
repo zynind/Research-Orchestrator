@@ -6,6 +6,7 @@ import {
   agentWork,
   arrangeRuns,
   browsePath,
+  dropRun,
   experimentInText,
   experimentName,
   folderAbove,
@@ -180,6 +181,29 @@ describe("the list", () => {
     expect(ids(sections.active)).toEqual(["plain", "awake"]);
     expect(ids(sections.snoozed)).toEqual(["asleep"]);
     expect(ids(sections.settled)).toEqual(["settled"]);
+  });
+
+  it("keeps the order a person dragged them into", () => {
+    const nodes = ["a", "b", "c", "p"].map((id) => run(id));
+    let entries: Parameters<typeof dropRun>[1] = { a: { title: "A" }, p: { pinned: true } };
+    const listed = () => {
+      const { pinned, active } = arrangeRuns(nodes, entries, now);
+      const ids = (group: typeof nodes) => group.map((node) => node.run.runId);
+      return { pinned: ids(pinned), active: ids(active) };
+    };
+    const drop = (moved: string, over: string) => {
+      entries = { ...entries, ...dropRun(listed(), entries, moved, over) };
+      return listed();
+    };
+    expect(drop("c", "a")).toEqual({ pinned: ["p"], active: ["c", "a", "b"] });
+    expect(drop("c", "b")).toEqual({ pinned: ["p"], active: ["a", "b", "c"] });
+    expect(drop("b", "p")).toEqual({ pinned: ["b", "p"], active: ["a", "c"] });
+    expect(drop("b", "a")).toEqual({ pinned: ["p"], active: ["a", "b", "c"] });
+    expect(entries.a?.title).toBe("A");
+    expect(entries.b?.pinned).toBeUndefined();
+    expect(dropRun(listed(), entries, "a", "a")).toEqual({});
+    nodes.unshift(run("new"));
+    expect(listed().active).toEqual(["new", "a", "b", "c"]);
   });
 
   it("is unread after it ended or asked, until opened", () => {

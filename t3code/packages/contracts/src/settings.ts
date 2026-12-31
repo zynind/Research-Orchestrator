@@ -1555,6 +1555,8 @@ export const WorkflowRunEntry = Schema.Struct({
   /** When it was last opened; empty when it was marked unread since. */
   seenAt: Schema.optionalKey(Schema.String),
   removed: Schema.optionalKey(Schema.Boolean),
+  /** Its place among the others, once a person dragged one. A run without it is above them. */
+  order: Schema.optionalKey(Schema.String),
 });
 export type WorkflowRunEntry = typeof WorkflowRunEntry.Type;
 

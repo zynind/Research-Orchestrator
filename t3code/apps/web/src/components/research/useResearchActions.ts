@@ -11,6 +11,7 @@ import type { WorkflowRunEntry } from "@t3tools/contracts/settings";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
+import { useState } from "react";
 
 import { requestConfirmDialog } from "../../confirmDialog";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
@@ -28,7 +29,14 @@ import { pickSnoozePreset, resolveSnoozePresets } from "../Sidebar.snooze";
 import { joinMenuGroups } from "../threadActionMenu.logic";
 import { toastManager } from "../ui/toast";
 import { editNewResearch } from "./newResearchDraft";
-import { isSnoozed, isUnread, paperTitle, researchFolder, studyTitle } from "./research.logic";
+import {
+  dropRun,
+  isSnoozed,
+  isUnread,
+  paperTitle,
+  researchFolder,
+  studyTitle,
+} from "./research.logic";
 
 type EntryChange = { readonly [K in keyof WorkflowRunEntry]?: WorkflowRunEntry[K] | undefined };
 
@@ -38,7 +46,13 @@ export function useResearchActions(environmentId: EnvironmentId) {
   const m = useMessages();
   const navigate = useNavigate();
   const { run: openRun } = useSearch({ strict: false }) as { readonly run?: string };
-  const entries = useEnvironmentSettings(environmentId, (settings) => settings.workflowRunEntries);
+  const saved = useEnvironmentSettings(environmentId, (settings) => settings.workflowRunEntries);
+  // A dropped study stays where it was dropped while the server saves that.
+  const [dropped, setDropped] = useState<{
+    readonly before: typeof saved;
+    readonly entries: typeof saved;
+  } | null>(null);
+  const entries = dropped?.before === saved ? dropped.entries : saved;
   const timestampFormat = useEnvironmentSettings(
     environmentId,
     (settings) => settings.timestampFormat,
@@ -77,6 +91,12 @@ export function useResearchActions(environmentId: EnvironmentId) {
     update({
       workflowRunEntries: { [runId]: Object.keys(next).length === 0 ? null : next },
     });
+  };
+  const drop = (sections: Parameters<typeof dropRun>[0], movedId: string, overId: string) => {
+    const workflowRunEntries = dropRun(sections, entries, movedId, overId);
+    if (Object.keys(workflowRunEntries).length === 0) return;
+    setDropped({ before: saved, entries: { ...entries, ...workflowRunEntries } });
+    update({ workflowRunEntries }, { onFailed: () => setDropped(null) });
   };
   const titleOf = ({ run }: WorkflowRunNode) => entries[run.runId]?.title ?? run.title;
   const unread = (node: WorkflowRunNode) =>
@@ -274,5 +294,5 @@ export function useResearchActions(environmentId: EnvironmentId) {
     }
   };
 
-  return { entries, titleOf, unread, markSeen, rename, showMenu };
+  return { entries, titleOf, unread, markSeen, rename, drop, showMenu };
 }
