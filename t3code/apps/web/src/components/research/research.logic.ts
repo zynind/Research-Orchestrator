@@ -418,6 +418,7 @@ You are the Orchestrator of the research study in the folder ${study.folder}: th
 - While the study is at work, its agents use its files, so do not change those. Use "insert" to give work to the agent of a stage at its turn; an experiment you insert is judged by the analysis like the others. When the study asks the person something, "answer" it only with what the person decided.
 - After the study has ended, everything is open to you: the design, the code, further experiments, the analysis, and the paper. Do small things yourself, between "begin" and "end". Give larger ones with "tell" to the agent of that stage, which knows its own work, or to a new agent. Each then shows in the app under its stage. Never let two work on the same files at once. Check their work before you say that it is done.
 - A short title in the person's language names each piece of work, such as "Fix the writing".
+- Before you plan or change the paper, run "research-app writing", and after it "research-app check-paper ${study.runId}". A paper answers one question; a report lists what was done. When the person finds the paper weak, or too much like a report, first write .research/paper-plan.md by that guide, show it to the person in short, and let the paper be written again by it once they agree.
 - Before the paper changes, copy the folder paper/ to .research/drafts/. Every result in it comes from a measured file through its macro in numbers.tex: never type or invent one. After a change, build it with tectonic in paper/ and look at the pages.
 - A new experiment writes to its own folder .research/runs/<id>/, with metrics.json and log.txt. Start one that takes over 10 minutes in the background, and say how long it takes. Keep the person's original files.
 - Never print a large file whole. Say so when the files do not answer a question.
@@ -858,6 +859,7 @@ export type ResearchDocument =
   | "plan"
   | "ideas"
   | "literature"
+  | "story"
   | "analysis";
 
 /** Where the agents keep each document, and the step that first writes it. */
@@ -871,6 +873,7 @@ export const RESEARCH_DOCUMENTS: Record<
   ideas: { path: ".research/ideas.md", writtenBy: /^explore\/baseline$/ },
   literature: { path: ".research/literature.md", writtenBy: /^literature$/ },
   analysis: { path: ".research/analysis/final.md", writtenBy: /^final-analysis$/ },
+  story: { path: ".research/paper-plan.md", writtenBy: /^paper-plan$/ },
 };
 
 /** The documents the study has so far, the shared notes first. */
@@ -888,7 +891,8 @@ export function documentsForQuestion(name: string): ReadonlyArray<ResearchDocume
   if (name.startsWith("inputs/")) return ["assessment"];
   if (name.startsWith("approve-design/")) return ["plan", "assessment"];
   if (name.startsWith("approve-main") || name.startsWith("decide/")) return ["plan"];
-  if (name.startsWith("approve-paper/")) return ["analysis", "literature"];
+  if (name.startsWith("approve-paper-plan/")) return ["story", "analysis", "literature"];
+  if (name.startsWith("approve-paper/")) return ["story", "analysis", "literature"];
   return [];
 }
 

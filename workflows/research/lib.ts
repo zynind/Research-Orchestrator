@@ -205,6 +205,10 @@ export function remember(project: string, entry: Entry): void {
   );
 }
 
+/** Whether the shared memory holds this work already. */
+export const remembered = (project: string, key: string): boolean =>
+  (readJson(memory(project, "log.json")) ?? []).some((entry: Entry) => entry.key === key);
+
 const SKIPPED = new Set([".git", ".research", ".venv", "node_modules", "__pycache__"]);
 const sha256 = (content: string | Buffer) => createHash("sha256").update(content).digest("hex");
 
@@ -746,6 +750,56 @@ const citedKeys = (source: string) =>
     ),
   );
 
+/** The text a reader meets first: main.tex with its inputs in place, without preamble and appendix. */
+function mainText(project: string): string {
+  const files = new Map(paperSource(project).map(({ file, text }) => [file.replaceAll("\\", "/"), text]));
+  const inlined = (file: string, seen: ReadonlyArray<string>): string =>
+    (files.get(file) ?? "").replace(/\\(?:input|include)\{([^}]+)\}/g, (_, name: string) => {
+      const inner = name.endsWith(".tex") ? name : `${name}.tex`;
+      return inner === "numbers.tex" || seen.includes(inner) ? "" : inlined(inner, [...seen, inner]);
+    });
+  return inlined("main.tex", ["main.tex"])
+    .replace(/^[\s\S]*?\\begin\{document\}/, "")
+    .replace(/\\(?:appendix\b|bibliography\{|printbibliography|begin\{thebibliography\}|end\{document\})[\s\S]*$/, "");
+}
+
+/**
+ * The argument of the paper without its prose: each heading, and the first sentence of each
+ * paragraph below it. Read in order, it shows whether the paper argues or only lists.
+ */
+export function paperOutline(project: string): ReadonlyArray<string> {
+  const text = mainText(project)
+    .replace(/\\begin\{(figure|table|equation|align|tabular|algorithm|tikzpicture)(\*?)\}[\s\S]*?\\end\{\1\2\}/g, "")
+    .replace(/\\(?:begin|end)\{abstract\}/g, (match) => (match.includes("begin") ? "\n\n\\section{Abstract}\n\n" : "\n\n"))
+    .replace(/\\((?:sub)*section|paragraph)\*?(?:\[[^\]]*\])?(\{(?:[^{}]|\{[^{}]*\})*\})/g, "\n\n\\$1$2\n\n");
+  return text.split(/\n\s*\n/).flatMap((raw) => {
+    const block = raw.replace(/\s+/g, " ").trim();
+    const heading = /^\\((?:sub)*section|paragraph)\{(.*)\}$/.exec(block);
+    if (heading) return [`${heading[1] === "section" ? "\n# " : "## "}${heading[2]}`];
+    if (!/[a-z\u0080-\uffff]{3}.*\s/i.test(block.replace(/\\[a-zA-Z]+\*?(?:\[[^\]]*\])*(?:\{[^}]*\})*/g, ""))) return [];
+    return [`- ${/^.*?[.!?。！？](?=\s+[A-Z\\\u0080-\uffff]|$)/.exec(block)?.[0] ?? block}`];
+  });
+}
+
+/** What makes a paper read like the log of a study, in the text before the appendix. */
+function lintStory(project: string): ReadonlyArray<string> {
+  const text = mainText(project);
+  const found = (pattern: RegExp) => [...new Set([...text.matchAll(pattern)].map((match) => match[0].replace(/\s+/g, " ")))].slice(0, 8);
+  const abstract = /\\begin\{abstract\}([\s\S]*?)\\end\{abstract\}/.exec(text)?.[1] ?? "";
+  const length = abstract.split(/\s+/).filter(Boolean).length;
+  const numbers = abstract.match(/\\res[A-Z][a-zA-Z]*|(?<![\w.])\d[\d.,]*/g)?.length ?? 0;
+  const labels = found(/\b(?:Conditions?|Variants?|Configurations?|Arms?)[~\s]+\(?[A-Z]\d?\b|\b(?:H|RQ)\d\b|\\texttt\{[a-zA-Z0-9]+(?:\\_[a-zA-Z0-9]+)+\}/g);
+  const filler = found(/\b(?:it is (?:worth noting|important to note)|in the realm of|needless to say|delves? into|plays? a (?:crucial|pivotal|vital) role|sheds? light on)\b/gi);
+  const dashes = text.match(/(?<!-)---(?!-)|\u2014/g)?.length ?? 0;
+  return [
+    ...(length > 200 ? [`abstract: ${length} words, at most 200`] : []),
+    ...(numbers > 4 ? [`abstract: ${numbers} numbers; name only those that carry the answer`] : []),
+    ...(labels.length > 0 ? [`main text: labels of the plan or the code instead of what they mean: ${labels.join(", ")}`] : []),
+    ...(filler.length > 0 ? [`main text: words that say nothing: ${filler.join(", ")}`] : []),
+    ...(dashes > 3 ? [`main text: ${dashes} em dashes, at most 3`] : []),
+  ];
+}
+
 /**
  * What a program can see in the paper's source that a reader may object to. These are hints for the
  * reviewer, not errors: a learning rate typed by hand is fine, a result typed by hand is not.
@@ -780,6 +834,7 @@ export function lintPaper(project: string): ReadonlyArray<string> {
   const cited = citedKeys(all);
   return [
     ...typed.slice(0, 40),
+    ...lintStory(project),
     ...surprise,
     ...rules,
     ...labels.filter((label) => !mentioned.has(label)).map((label) => `${label}: never mentioned in the text`),
@@ -980,6 +1035,7 @@ export async function preview(project: string): Promise<string> {
       readFileSync(log, "utf8").match(/^Overfull \\hbox .*$/gm)?.join("\n") ?? "Every line fits.",
     );
   writeFileSync(join(out, "lint.txt"), lintPaper(project).join("\n") || "Nothing found.");
+  writeFileSync(join(out, "outline.txt"), paperOutline(project).join("\n").trim());
   if (pdfs.length === 0) return "There is no PDF yet.";
   const { code, output } = await exec(
     "uv",

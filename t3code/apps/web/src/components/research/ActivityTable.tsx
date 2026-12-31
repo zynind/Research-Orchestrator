@@ -55,11 +55,13 @@ function useAgentActivity() {
     "further-analyses": gt`Propose further analyses of the finished runs`,
     "final-analysis": gt`Write the final analysis`,
     literature: gt`Search and read the literature`,
+    "paper-plan": gt`Find the story of the paper and plan it`,
     paper: gt`Write the paper`,
   };
   const again: Record<string, string> = {
     assess: gt`Evaluate the research plan again`,
     design: gt`Revise the design as you asked`,
+    "paper-plan": gt`Revise the plan of the paper as you asked`,
     paper: gt`Revise the paper as you asked`,
   };
   return (step: string): string => {

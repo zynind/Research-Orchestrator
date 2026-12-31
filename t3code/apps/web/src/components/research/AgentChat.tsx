@@ -47,6 +47,7 @@ export function useWorkName() {
       "final-analysis": gt`Final analysis`,
       literature: gt`Literature`,
       paper: role.endsWith("/drafts") ? gt`Comparison of the drafts` : gt`Paper`,
+      "paper-plan": gt`Paper plan`,
       claims: gt`Numbers in the paper`,
       "claims-reviewed": gt`Numbers in the paper`,
       citations: gt`Citations`,

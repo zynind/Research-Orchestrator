@@ -27,6 +27,7 @@ function useDocumentNames(): Record<ResearchDocument, string> {
     ideas: gt`Ideas tried`,
     literature: gt`Literature`,
     analysis: gt`Final analysis`,
+    story: gt`Paper plan`,
   };
 }
 

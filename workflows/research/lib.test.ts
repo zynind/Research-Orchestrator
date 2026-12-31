@@ -212,6 +212,32 @@ test("the source of the paper is searched for what a reviewer should judge", () 
   ]);
 });
 
+test("a paper that reads like a log is noticed, and its argument is listed", () => {
+  const dir = project();
+  mkdirSync(join(dir, "paper"), { recursive: true });
+  writeFileSync(join(dir, "paper/results.tex"), "\\section{Results}\nTopics add little. The gain is small.\n\nIt is worth noting that Condition~B wins.");
+  writeFileSync(
+    join(dir, "paper/main.tex"),
+    `\\documentclass{article}\\begin{document}\\begin{abstract}Do topics help? \\resA, \\resB, \\resC, \\resD, 12.\\end{abstract}
+\\input{results}
+\\begin{figure}Not a paragraph at all.\\end{figure}
+\\appendix
+H1 and \\texttt{topic\\_oof} belong here.\\end{document}`,
+  );
+  assert.deepEqual(lib.lintPaper(dir), [
+    "abstract: 5 numbers; name only those that carry the answer",
+    "main text: labels of the plan or the code instead of what they mean: Condition~B",
+    "main text: words that say nothing: It is worth noting",
+  ]);
+  assert.deepEqual(lib.paperOutline(dir), [
+    "\n# Abstract",
+    "- Do topics help?",
+    "\n# Results",
+    "- Topics add little.",
+    "- It is worth noting that Condition~B wins.",
+  ]);
+});
+
 test("the paper compiles, and an undefined citation is reported", async () => {
   const dir = project();
   mkdirSync(join(dir, "paper"));

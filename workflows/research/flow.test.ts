@@ -53,6 +53,11 @@ const work = { summary: "ok", decisions: [], next: "go" };
 const experiment = (id: string, phase: string, mode = "ok") => ({
   id, phase, purpose: id, command: `node job.cjs ${mode}`, maxHours: 0.01,
 });
+const story = {
+  ...work, title: "Does it work?", question: "Does it work?", whyItMatters: "People use it.", gap: "Nobody looked.",
+  answer: "It does.", contributions: ["An answer"], findings: [{ finding: "It works", evidence: "0.5", limit: "One dataset" }],
+  exhibits: [{ kind: "table", shows: "The scores", finding: "It works" }], alternatives: ["It is fast: not measured"],
+};
 const noSearch = { ideas: 0, goal: "", baseline: "", metric: "", higherIsBetter: true };
 const decide = (decision: string, more: object = {}) => ({
   ...work, decision, question: "", experiments: [], drop: [], ...more,
@@ -75,7 +80,7 @@ fs.writeFileSync(d+"/metrics.json",JSON.stringify({acc:Number(process.argv[3]||0
   );
   world = {
     dir, names: new Set(), briefs: {}, asked: {}, turns: [],
-    answers: { "approve-design/1": ["Approve"], "approve-main": ["Run"], "approve-paper/1": ["Approve"], ...options.answers },
+    answers: { "approve-design/1": ["Approve"], "approve-main": ["Run"], "approve-paper-plan/1": ["Approve"], "approve-paper/1": ["Approve"], ...options.answers },
     agent: (name: string) => {
       const scripted = options.agents?.[name] ?? options.analyses?.[name];
       const given = typeof scripted === "function" ? scripted(dir) : scripted;
@@ -90,6 +95,7 @@ fs.writeFileSync(d+"/metrics.json",JSON.stringify({acc:Number(process.argv[3]||0
       if (name.startsWith("assess")) return { title: "Study", ...work, ready: true, missing: [] };
       if (name.startsWith("design"))
         return { ...work, experiments: [experiment("p", "pilot"), experiment("m", "main", options.main)], search: noSearch };
+      if (name.startsWith("paper-plan")) return story;
       if (name === "further-analyses") return { ...work, analyses: [] };
       if (name.endsWith("/drafts")) return { summary: "as good", lost: [] };
       if (/^analyze\/pilot(\/\d+)?$/.test(name)) return decide("proceed");
@@ -130,7 +136,8 @@ test("a study runs from its plan to a compiled paper", async () => {
     "each part is reviewed before the next one starts",
   );
   assert.deepEqual(turns, turns.map((_, index) => index), "reviewers take turns");
-  assert.deepEqual(Object.keys(asked), ["approve-design/1", "approve-main", "approve-paper/1"]);
+  assert.deepEqual(Object.keys(asked), ["approve-design/1", "approve-main", "approve-paper-plan/1", "approve-paper/1"]);
+  assert.match(asked["approve-paper-plan/1"].data.body, /Main answer[\s\S]*It does\.[\s\S]*Limit: One dataset[\s\S]*Other stories/);
   assert.match(asked["approve-design/1"].data.body, /\*\*M\*\*: m/);
   assert.match(readFileSync(join(dir, "paper/numbers.tex"), "utf8"), /resAcc.*0\.50/);
 });
@@ -349,6 +356,17 @@ test("further analyses are carried out only when their files exist", async () =>
   assert.match(briefs["final-analysis"], /Errors per class\?/);
   assert.doesNotMatch(briefs["final-analysis"], /Attention maps/);
   assert.match(readFileSync(join(dir, ".research/STATE.md"), "utf8"), /Not possible with the files[\s\S]*Attention maps/);
+});
+
+test("the person can ask for another story before the paper is written", async () => {
+  const { briefs, names, asked } = await play({
+    answers: { "approve-paper-plan/1": ["Revise", "Tell how fast it is."], "approve-paper-plan/2": ["Approve"] },
+    agents: { "paper-plan/revise/1": { ...story, answer: "It is fast." } },
+  });
+  assert.match(briefs["paper-plan/revise/1"], /Tell how fast it is\./);
+  assert.match(asked["approve-paper-plan/2"].data.body, /It is fast\./);
+  assert.match(briefs.paper, /Tell the story of \.research\/paper-plan\.md/);
+  assert.ok(names.has("paper-plan/review/1"), "another agent reviews the plan");
 });
 
 test("what a revision of the paper lost is brought back", async () => {

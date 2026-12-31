@@ -1,4 +1,5 @@
 import * as lib from "./research/lib.ts";
+import { PLAN_PAPER, WRITING } from "./research/writing.ts";
 
 const { workflow, step, agent, ask, sleep, stop, title, tags, within } = T3;
 
@@ -67,6 +68,25 @@ const FurtherAnalyses = Schema.Struct({ ...Report, analyses: Schema.Array(Furthe
 const Selection = Schema.Struct({
   accepted: Schema.Array(FurtherAnalysis),
   rejected: Schema.Array(FurtherAnalysis),
+});
+/** What the paper will say, before anyone writes it. */
+const PaperPlan = Schema.Struct({
+  ...Report,
+  title: Schema.String,
+  question: Schema.String,
+  whyItMatters: Schema.String,
+  gap: Schema.String,
+  /** The one answer the paper gives, or the solution it offers. */
+  answer: Schema.String,
+  contributions: Schema.Array(Schema.String),
+  findings: Schema.Array(
+    Schema.Struct({ finding: Schema.String, evidence: Schema.String, limit: Schema.String }),
+  ),
+  exhibits: Schema.Array(
+    Schema.Struct({ kind: Schema.Literals(["figure", "table"]), shows: Schema.String, finding: Schema.String }),
+  ),
+  /** Other stories the results could carry, each with why it was not chosen. */
+  alternatives: Schema.Array(Schema.String),
 });
 const DraftComparison = Schema.Struct({ summary: Schema.String, lost: Schema.Array(Schema.String) });
 const Review = Schema.Struct({
@@ -225,7 +245,7 @@ workflow(
       /** Absolute path of the project folder. It holds at least the research plan. */
       project: Schema.String,
       compute: Schema.optional(Compute),
-      /** false: decide without asking at the three checkpoints. */
+      /** false: decide without asking at the checkpoints. */
       checkpoints: Schema.optional(Schema.Boolean),
       /** The most rounds of additional experiments after the main ones. */
       maxRounds: Schema.optional(Schema.Number),
@@ -1069,7 +1089,7 @@ ${RULES}`,
     );
     yield* claims("claims-reviewed", analyst);
 
-    // 6. Read the literature, then write the paper from related work to a compiled PDF.
+    // 6. Read the literature.
     const literature = yield* agent("literature", {
       ...options,
       title: "Research: literature review",
@@ -1105,22 +1125,94 @@ Write paper/refs.bib with one entry for each of these papers: exact title, autho
       },
     );
 
+    // 7. Decide what the paper says before anyone writes it: a paper answers one question, a report lists
+    // what was done. A study from before this step, whose paper is written already, goes on without it.
+    let story: typeof PaperPlan.Type | null = null;
+    const unwritten = yield* step(
+      "paper-plan/needed",
+      { returns: Schema.Boolean },
+      run(() => !lib.remembered(project, "paper")),
+    );
+    if (unwritten) {
+      const planner = yield* agent("paper-plan", {
+        ...options,
+        title: "Research: paper plan",
+        brief: brief(
+          PLAN_PAPER.goal,
+          PLAN_PAPER.output,
+          PLAN_PAPER.rules,
+        ),
+        returns: PaperPlan,
+      });
+      yield* remember("paper-plan", "Paper plan", planner.value);
+      const settled: typeof PaperPlan.Type = yield* reviewed(
+        "paper-plan",
+        "the paper plan",
+        planner.thread,
+        "the plan of the paper in .research/paper-plan.md, as an experienced author in this field",
+        [
+          "The question matters to a reader outside this study, and the answer answers exactly that question.",
+          "The answer and each finding follow from .research/analysis/final.md and results.json: check the numbers. Each limit is stated, exploratory findings are called so, and no result that speaks against the story is left out.",
+          "The gap is real: compare it with .research/literature.md, and search for the closest work yourself.",
+          "This is the most interesting story that the results fully support. If another is better, say which and why.",
+          "It is a story and not a list of what was done: each finding leads to the next, and what does not serve the answer is left for the appendix.",
+          "Each figure and table carries one finding, and no finding that needs one is without it.",
+        ],
+        PaperPlan,
+        planner.value,
+        {
+          polish: true,
+          blocking:
+            "when the story claims more than the results show or hides one that speaks against it, when the gap is not real, when the plan reports the experiments instead of answering a question, or when the results clearly carry a better story",
+        },
+      );
+      story = settled;
+      for (let round = 1; checkpoints; round++) {
+        const answer = yield* checkpoint(
+          `approve-paper-plan/${round}`,
+          "Approve the plan of the paper?",
+          ["Approve", "Revise"],
+          page(
+            `**${story.title}**`,
+            `**Question**\n\n${story.question}`,
+            `**Why it matters**\n\n${story.whyItMatters}`,
+            `**Gap**\n\n${story.gap}`,
+            `**Main answer**\n\n${story.answer}`,
+            part("Contributions", story.contributions),
+            part("Findings", story.findings.map(({ finding, limit }) => `${finding}${limit ? ` *Limit: ${limit}*` : ""}`)),
+            part("Figures and tables", story.exhibits.map(({ kind, shows }) => `${readable(kind)}: ${shows}`)),
+            part("Other stories the results could carry", story.alternatives),
+            round === 1 ? part("Not settled with the reviewer", unsettled) : "",
+          ),
+        );
+        if (answer.choice === "Approve") break;
+        const revised = yield* agent(`paper-plan/revise/${round}`, {
+          thread: planner.thread,
+          timeout: options.timeout,
+          brief: `The person asks for changes to the plan of the paper. Update .research/paper-plan.md and submit the complete updated result. When they want something the results do not show, say so in your summary and plan the closest that they do show.\n\n${answer.reason}`,
+          returns: PaperPlan,
+        });
+        story = revised.value;
+        yield* remember(`paper-plan/revise/${round}`, `Paper plan, revision ${round}`, story);
+      }
+    }
+
     const writer = yield* agent("paper", {
       ...options,
       title: "Research: paper writing",
       brief: brief(
         `Write the complete paper in ${language} as LaTeX: paper/main.tex and paper/refs.bib. Use the template in this folder if there is one, otherwise the article class. It must compile with tectonic.${language === "English" ? "" : " Set up the language and its hyphenation. If it is not written in Latin letters, use fontspec and load a font of TeX Live that has them by its file name, such as FandolSong-Regular.otf (Chinese), HaranoAjiMincho-Regular.otf (Japanese), UnBatang.ttf (Korean), Amiri-Regular.ttf (Arabic), or LibertinusSerif-Regular.otf (Cyrillic, Greek)."}`,
-        `First write .research/outline.md, then work in this order: outline with the evidence for each section, related work, method, experiments, results, discussion, limitations, conclusion, introduction, abstract. Base it on .research/plan.md, .research/analysis/final.md, .research/literature.md, .research/assessment.md, and the code.`,
+        `${story === null ? "" : "Tell the story of .research/paper-plan.md: its question, answer, findings, and exhibits. It is settled; if the evidence contradicts it, say so in your summary.\n\n"}First write .research/outline.md: for each section its message, and for each paragraph its point and its evidence. Then work in this order: related work, method, results, discussion, limitations, conclusion, introduction, abstract. Take the facts from .research/analysis/final.md, .research/literature.md, .research/plan.md, .research/assessment.md, and the code.`,
+        WRITING,
         `- Put \\input{numbers} in the preamble and print every result with its \\res macro from paper/numbers.tex. Do not type a result as digits. If a number is missing there, add its entry to .research/analysis/claims.json, in the form the others have, and use its macro: the coordinator checks the value against its source.
 - paper/refs.bib already holds the papers of the literature review. If you need another, search with the Undermind MCP tools if you have them, otherwise with web search. Cite only papers that you or that review opened, and only for what they say. Give each entry in refs.bib its exact title and its DOI or arXiv id (eprint).
-- Describe what was done, including deviations from the plan and failed runs. Claim no more than the evidence supports.
+- Report honestly, with deviations from the plan and failed runs in the appendix or the limitations. Claim no more than the evidence supports.
 - Follow the page limit, number of references, and format that the original plan or template sets.
-- Include the figures of paper/figures/ that carry the argument, at the width of a column or the page, each with a caption that says what it shows. Draw a diagram of the method in LaTeX when it helps.
+- Include the figures of paper/figures/ that carry a finding, at the width of a column or the page, each with a caption that says what it shows. Draw one that the plan of the paper asks for and that is not there yet, and list it: ${FIGURES} Draw a diagram of the method in LaTeX when it helps.
 - Call findings that .research/plan.md did not fix in advance exploratory.
 - After the references, add an appendix with what a reader needs to repeat the study: hyperparameters, seeds, software and hardware, results per seed, and analyses that did not fit. Leave it out only when the format forbids it, and never move evidence there that the main claim needs.
 - Take the authors from the plan. If it names none, leave a visible placeholder. State in one sentence, where the format allows it, that AI agents carried out the study and wrote the draft.
-- Compile the paper, turn its pages into images, and look at them before you submit.
-- Write plain, specific prose.`,
+- Compile the paper, turn its pages into images, and look at them before you submit.`,
       ),
       returns: Work,
     });
@@ -1152,6 +1244,8 @@ Write paper/refs.bib with one entry for each of these papers: exact title, autho
         "the paper in paper/main.tex, as a critical conference reviewer",
         [
           "Every claim is supported by .research/analysis/final.md or a citation; open the cited papers that matter most.",
+          "It is a paper and not a report of the experiments: one question, one answer, and each part of the results opens with its finding. It tells the story of .research/paper-plan.md, when that is there. What does not serve the answer is in the appendix. Someone from a neighbouring field understands the abstract.",
+          ".research/preview/outline.txt holds only the headings and the first sentence of each paragraph. Read it alone: it must form an argument. Where it is a list of facts or jumps, name the paragraphs to move, merge, or cut.",
           "Results use the \\res macros, and tables and text agree.",
           "Method and setup match the code and are complete enough to reproduce: compare every hyperparameter with it.",
           "The contribution, the limitations, and the negative results are stated honestly.",
@@ -1167,7 +1261,7 @@ Write paper/refs.bib with one entry for each of these papers: exact title, autho
         {
           polish: true,
           before: previewed(key),
-          blocking: `${BLOCKING}. In a paper, a broken page limit or format, a broken layout, a missing section, and unclear or repetitive text block too`,
+          blocking: `${BLOCKING}. In a paper, a broken page limit or format, a broken layout, a missing section, unclear or repetitive text, and a text that lists what was done instead of answering its question block too`,
         },
       );
     /**
@@ -1222,7 +1316,7 @@ Write paper/refs.bib with one entry for each of these papers: exact title, autho
         "Approve the paper draft?",
         ["Approve", "Revise"],
         page(
-          analysis.summary,
+          story === null ? analysis.summary : `**${story.question}**\n\n${story.answer}`,
           part("Not settled with the reviewer", unsettled),
           part("Citations that could not be checked automatically", yield* unchecked(`unchecked-citations/${round}`)),
           "Paper: Paper tab, or `paper/main.pdf`",

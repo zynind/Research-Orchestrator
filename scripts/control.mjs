@@ -27,7 +27,11 @@ research-app tell <run> <stage> "<title>" "<instructions>" new     at any time: 
 research-app begin <run> <stage> "<title>" <your thread id>        note that you do it yourself, before you start
 research-app end <run> <task> ["failed"]                           note that you are done
 research-app wait <run> <task>                                     wait up to 100 seconds for a task and show its answer
-research-app tasks <run>                                           all of them`;
+research-app tasks <run>                                           all of them
+
+The paper.
+research-app writing                                 how a paper is planned and written: read it before you plan or change one
+research-app check-paper <run>                       what a program notices in it, and its argument by the first sentence of each paragraph`;
 
 /** The step whose agent leads the work of a stage. */
 const LEADS = { plan: "assess", design: "design", experiments: "implement/data", analysis: "analyst", literature: "literature", paper: "paper" };
@@ -151,7 +155,9 @@ The Orchestrator of the research study in the folder ${at.project} gives you thi
     at.ended
       ? "The study has ended. Change its files yourself, and only what the task needs."
       : `The study is at work, and other agents use its files. Read what you need, but write only in .research/extra/${text}/.`
-  } Every result in the paper still comes from a measured file, through its macro. After a change to the paper, build it with tectonic in paper/ and look at the pages. Close with one or two sentences about what you changed. Do not call t3_submit_output.`;
+  } Every result in the paper still comes from a measured file, through its macro. After a change to the paper, build it with tectonic in paper/ and look at the pages. ${
+    task.stage === "paper" ? 'Run "research-app writing" before you write, and "research-app check-paper ' + run + '" after. ' : ""
+  }Close with one or two sentences about what you changed. Do not call t3_submit_output.`;
   let { threadId } = task;
   if (threadId === null) {
     const started = JSON.parse(app(["thread", "start", at.project, "-", "--local", "--title", task.title], message).stdout);
@@ -178,6 +184,13 @@ The Orchestrator of the research study in the folder ${at.project} gives you thi
     await sleep(2_000);
   }
   console.log(`${taskLine(task)}${task.answer ? `\n\n${task.answer}` : ""}${task.endedAt === null ? "\nRun this command again to go on waiting." : ""}`);
+} else if (action === "writing") {
+  const { PLAN_PAPER, WRITING } = await import("../workflows/research/writing.ts");
+  console.log(["# Plan it first", ...Object.values(PLAN_PAPER), "# Then write it", WRITING].join("\n\n"));
+} else if (action === "check-paper" && run) {
+  const { lintPaper, paperOutline } = await import("../workflows/research/lib.ts");
+  const { project } = study(run);
+  console.log(`${lintPaper(project).join("\n") || "Nothing noticed."}\n${paperOutline(project).join("\n")}`);
 } else {
   console.log(USAGE);
   process.exit(action === undefined || action === "help" ? 0 : 1);
