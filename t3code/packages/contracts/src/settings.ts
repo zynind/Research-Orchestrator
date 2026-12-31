@@ -1557,6 +1557,8 @@ export const WorkflowRunEntry = Schema.Struct({
   removed: Schema.optionalKey(Schema.Boolean),
   /** Its place among the others, once a person dragged one. A run without it is above them. */
   order: Schema.optionalKey(Schema.String),
+  /** The thread that answers the person's questions about it. */
+  askThread: Schema.optionalKey(Schema.String),
 });
 export type WorkflowRunEntry = typeof WorkflowRunEntry.Type;
 

@@ -5,6 +5,7 @@ import {
   agentToFollow,
   agentWork,
   arrangeRuns,
+  askAboutStudy,
   browsePath,
   dropRun,
   experimentInText,
@@ -24,6 +25,7 @@ import {
   researchFolder,
   researchNews,
   researchStages,
+  researchTeams,
   stageOfStep,
   studyTitle,
   withInstruction,
@@ -154,6 +156,65 @@ describe("agents", () => {
     expect(agentToFollow(steps)).toBe("t1");
     expect(agentToFollow(steps.slice(0, 2))).toBe("t2");
     expect(agentToFollow([])).toBeNull();
+  });
+});
+
+describe("researchTeams", () => {
+  const agent = (name: string, threadId: string) => ({
+    name,
+    threadId,
+    kind: "agent" as const,
+    status: "completed" as const,
+    environmentId: null,
+  });
+
+  it("puts each reviewer under the agent whose work it judges", () => {
+    const steps = [
+      agent("assess", "plan"),
+      agent("design", "designer"),
+      agent("design/review/1", "r1"),
+      agent("design/fix/1", "designer"),
+      agent("design/review/2", "r2"),
+      agent("implement/data", "coder"),
+      agent("implement/data/review/1", "r3"),
+      agent("analyst", "analyst"),
+      agent("implement/methods", "coder"),
+      agent("implement/methods/review/1", "r4"),
+      agent("code/pilot/1/review/1", "r5"),
+      agent("code/pilot/1/compare", "c1"),
+      agent("analyze/pilot", "analyst"),
+      agent("analyze/pilot/review/1", "r6"),
+      agent("further-analyses", "further"),
+      agent("final-analysis", "analyst"),
+      agent("final-analysis/review/1", "r7"),
+      agent("literature", "library"),
+      agent("literature/review/1", "r8"),
+      agent("paper", "writer"),
+      agent("paper/review/1", "r9"),
+      agent("paper/drafts", "c2"),
+      agent("paper/revised/1/review/1", "r10"),
+    ];
+    expect(
+      researchTeams(steps).map(({ stage, lead, helpers }) => [
+        stage,
+        lead.threadId,
+        helpers.map(({ threadId }) => threadId).join(" "),
+      ]),
+    ).toEqual([
+      ["plan", "plan", ""],
+      ["design", "designer", "r1 r2"],
+      ["experiments", "coder", "r3 r4 r5 c1"],
+      ["analysis", "analyst", "r6 r7"],
+      ["analysis", "further", ""],
+      ["paper", "library", "r8"],
+      ["paper", "writer", "r9 c2 r10"],
+    ]);
+  });
+
+  it("asks with the question first", () => {
+    expect(askAboutStudy(" Is it done? ", "D:/study")).toMatch(
+      /^Is it done\?\n\n---\n.*D:\/study/s,
+    );
   });
 });
 

@@ -276,6 +276,71 @@ export function researchAgents(
   return [...found.values()];
 }
 
+export interface ResearchTeam {
+  readonly stage: ResearchStage;
+  /** Who does the work. */
+  readonly lead: ResearchAgent;
+  /** Who reviews or compares that work, in the order they started. */
+  readonly helpers: ReadonlyArray<ResearchAgent>;
+}
+
+/** Whether an agent only judges what another one made. */
+const judges = ({ role, review }: ResearchAgent) =>
+  review || /^code\/.*\/compare$|\/drafts$/.test(role);
+
+/** The agents by whose work they are on, in the order of the stages. */
+export function researchTeams(
+  steps: Parameters<typeof researchAgents>[0],
+): ReadonlyArray<ResearchTeam> {
+  const teams = new Map<string, ResearchTeam & { readonly helpers: Array<ResearchAgent> }>();
+  /** Which agent did each step. A lead comes back in later steps, under other names. */
+  const leadOf = new Map<string, string>();
+  for (const agent of researchAgents(steps)) {
+    if (judges(agent)) continue;
+    // The analyst reads in first, while the experiments are still being made.
+    const stage = agent.role === "analyst" ? "analysis" : (stageOfStep(agent.role) ?? "plan");
+    teams.set(agent.threadId, { stage, lead: agent, helpers: [] });
+  }
+  for (const { name, threadId } of steps) {
+    if (threadId !== null && teams.has(threadId)) leadOf.set(name, threadId);
+  }
+  const coder = [...leadOf].find(([name]) => name.startsWith("implement/"))?.[1];
+  let last: string | undefined;
+  for (const agent of researchAgents(steps)) {
+    if (teams.has(agent.threadId)) {
+      last = agent.threadId;
+      continue;
+    }
+    let work = agent.role;
+    while (work.includes("/") && !leadOf.has(work)) work = work.slice(0, work.lastIndexOf("/"));
+    const lead = leadOf.get(work) ?? (work === "code" ? coder : undefined) ?? last;
+    const team = lead === undefined ? undefined : teams.get(lead);
+    if (team === undefined) {
+      teams.set(agent.threadId, {
+        stage: stageOfStep(agent.role) ?? "plan",
+        lead: agent,
+        helpers: [],
+      });
+    } else team.helpers.push(agent);
+  }
+  return RESEARCH_STAGES.flatMap((stage) =>
+    [...teams.values()].filter((team) => team.stage === stage),
+  );
+}
+
+/** The first message to the agent that answers questions about a study: the question comes first. */
+export const askAboutStudy = (question: string, folder: string) => `${question.trim()}
+
+---
+
+You answer a person's questions about the research study in the folder ${folder}.
+
+- Read .research/STATE.md first: it holds what is done, what was decided, and what comes next. Then read what the question needs, such as .research/plan.md, analysis/, and paper/. Never print a large file whole.
+- A program runs the study, and other agents do the work, maybe right now. Do not change any file, start an experiment, or stop a process.
+- When the person wants something in the study to be different, say in one sentence what you would pass on. Once they agree, add it to .research/instructions.md as a new list item at the end. Every agent reads that file when its turn starts. A study that is finished has no more turns, so then tell them to research the folder again.
+- Never invent a result. Say so when the files do not answer the question.
+- Answer in the language of the question, briefly and in plain words, for someone who does not know the code.`;
+
 /** Who the chat shows when nobody is picked: the agent at work, else the last one that worked. */
 export function agentToFollow(steps: Parameters<typeof researchAgents>[0]): string | null {
   const agents = steps.filter((step) => step.kind === "agent" && step.threadId !== null);

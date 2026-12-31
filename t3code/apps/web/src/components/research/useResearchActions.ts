@@ -110,6 +110,8 @@ export function useResearchActions(environmentId: EnvironmentId) {
     save(node.run.runId, { title: next === node.run.title ? undefined : next });
   };
 
+  const keepAskThread = (runId: string, askThread: string) => save(runId, { askThread });
+
   const detailOf = async (node: WorkflowRunNode) => {
     const detail = await readRun({ environmentId, input: { runId: node.run.runId } });
     if (detail._tag === "Failure") throw squashAtomCommandFailure(detail);
@@ -294,5 +296,5 @@ export function useResearchActions(environmentId: EnvironmentId) {
     }
   };
 
-  return { entries, titleOf, unread, markSeen, rename, drop, showMenu };
+  return { entries, titleOf, unread, markSeen, rename, drop, keepAskThread, showMenu };
 }
