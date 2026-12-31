@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guide | Research Orchestrator</title>
+<meta name="description" content="How to install Research Orchestrator, start a study, follow it, and solve problems.">
+<link rel="canonical" href="https://zynind.github.io/Research-Orchestrator/docs/">
+<link rel="icon" type="image/svg+xml" href="../assets/icon.svg">
+<link rel="preload" href="../assets/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../assets/style.css?v=0">
+</head>
+<body>
+<div class="page docs-page">
+<nav class="nav"><div class="nav-inner">
+  <a class="nav-brand" href="../" aria-label="Research Orchestrator home"><b>Research</b> <span>Orchestrator</span></a>
+  <div class="nav-right">
+    <a class="nav-link" href="./" aria-current="page">Guide</a>
+    <a class="nav-link" href="../#download">Download</a>
+    <a class="nav-link nav-github" href="https://github.com/zynind/Research-Orchestrator">GitHub</a>
+  </div>
+</div></nav>
+
+<div class="docs">
+<aside><details open>
+  <summary>Contents</summary>
+  <ul class="toc">
+    <li><span>Get started</span><ul>
+      <li><a href="#install">Install and open</a></li>
+      <li><a href="#agents">Sign in to your agents</a></li>
+      <li><a href="#first">Start your first study</a></li></ul></li>
+    <li><span>During a study</span><ul>
+      <li><a href="#stages">What happens, step by step</a></li>
+      <li><a href="#approve">Approve or ask for changes</a></li>
+      <li><a href="#follow">Follow the work</a></li>
+      <li><a href="#pause">Close, pause, and continue</a></li></ul></li>
+    <li><span>Results</span><ul>
+      <li><a href="#files">Where your files are</a></li>
+      <li><a href="#check">Before you use the paper</a></li></ul></li>
+    <li><span>Options</span><ul>
+      <li><a href="#compute">Run experiments elsewhere</a></li>
+      <li><a href="#undermind">Search papers with Undermind</a></li>
+      <li><a href="#language">Write in another language</a></li></ul></li>
+    <li><span>Help</span><ul>
+      <li><a href="#privacy">Safety and privacy</a></li>
+      <li><a href="#update">Update the app</a></li>
+      <li><a href="#problems">Solve problems</a></li></ul></li>
+  </ul>
+</details></aside>
+
+<main>
+<h1>Guide</h1>
+<p class="lead">Install the app, sign in to your agents, and give it a folder with your research plan.</p>
+
+<article id="install"><h2>Install and open</h2>
+<ol>
+  <li>Download the zip for your computer: <a href="https://github.com/zynind/Research-Orchestrator/releases/latest/download/Research-Orchestrator-win-x64.zip">Windows</a>, <a href="https://github.com/zynind/Research-Orchestrator/releases/latest/download/Research-Orchestrator-mac-arm64.zip">Mac with an Apple chip</a> (M1 or later), or <a href="https://github.com/zynind/Research-Orchestrator/releases/latest/download/Research-Orchestrator-mac-x64.zip">Mac with an Intel chip</a>.</li>
+  <li>Extract it. On Windows, right-click the zip and choose <b>Extract All</b>.</li>
+  <li>Double-click <b>Open-Windows</b> or <b>Open-Mac</b>. The browser opens by itself.</li>
+</ol>
+<p>Nothing else has to be installed first. Keep the other window open while you use the app, and close it to stop.</p>
+<h3>If your computer blocks it</h3>
+<p>The zip is not signed, so your computer may warn you the first time.</p>
+<ul>
+  <li>Windows: choose <b>More info</b>, then <b>Run anyway</b>.</li>
+  <li>Mac: open <b>System Settings</b>, then <b>Privacy &amp; Security</b>, and choose <b>Open Anyway</b>. Then double-click the file again.</li>
+</ul></article>
+
+<article id="agents"><h2>Sign in to your agents</h2>
+<p>Agents do the research with your own account. The app finds Claude, Codex (ChatGPT), and Antigravity (Gemini) on your computer. If none is signed in, the first page lets you choose one: click <b>Install</b>, then <b>Sign in</b>.</p>
+<img src="../assets/welcome.webp" width="1024" height="560" loading="lazy" alt="The first page, with Claude, Codex, and Antigravity and a button for each">
+<p>Sign in to at least two. They share the work, review each other, and one takes over when another reaches its usage limit. With only one, it reviews its own work, and the research waits when its limit is reached.</p>
+<p>To add an agent later, open <b>Settings</b>. The order in which they work is under <b>Models</b>.</p></article>
+
+<article id="first"><h2>Start your first study</h2>
+<ol>
+  <li>Make a new folder with your research plan in it. A Word file, a PDF, or a text file is fine. Put your data in the same folder.</li>
+  <li>In the app, choose <b>New research</b> and select that folder.</li>
+  <li>Add instructions if you have any, and choose the language of the paper.</li>
+  <li>Click <b>Start research</b>.</li>
+</ol>
+<img src="../assets/app.webp" width="1800" height="1190" loading="lazy" alt="The form for a new research">
+<p>Use one folder for one study. A good plan says what question you want to answer, which data to use, and how you would judge the answer. If something is missing, the research stops and asks you.</p></article>
+
+<article id="stages"><h2>What happens, step by step</h2>
+<ol>
+  <li><b>Plan.</b> An agent reads your plan and checks the data.</li>
+  <li><b>Design.</b> What will be measured, and how to decide, is fixed before any result exists. You approve it.</li>
+  <li><b>Pilot and experiments.</b> A small run comes first. You approve before the main experiments start.</li>
+  <li><b>Analysis.</b> When another provider is available, its agent proposes further analyses of the finished runs.</li>
+  <li><b>Paper.</b> Agents search the literature, then write the paper in LaTeX and PDF. You approve the draft.</li>
+</ol>
+<p>Each stage is reviewed. Programs, not agents, compare the numbers with the result files and look up the references.</p></article>
+
+<article id="approve"><h2>Approve or ask for changes</h2>
+<p>When the study needs you, it shows a card with buttons that open the documents it is about. Read them, then choose <b>Approve</b>, or <b>Revise</b> and say what should change. <b>Stop</b> ends the study.</p>
+<p>To let a study run without asking, turn off <b>Ask for my approval</b> before you start it.</p>
+<p>For a sound or a desktop notification when you are needed, open <b>Settings</b>, then <b>Preferences</b>. These work while the app is open.</p></article>
+
+<article id="follow"><h2>Follow the work</h2>
+<dl>
+  <div><dt>Chat</dt><dd>What each agent says and does. Write a message at any time to change or add something.</dd></div>
+  <div><dt>Progress</dt><dd>Who did what, and when, with usage limits and who took over.</dd></div>
+  <div><dt>Experiments</dt><dd>The status and results of each run. Open a row for all its numbers and the end of its log.</dd></div>
+  <div><dt>Paper, Documents</dt><dd>The PDF, the design, the literature, and the analysis.</dd></div>
+</dl></article>
+
+<article id="pause"><h2>Close, pause, and continue</h2>
+<p>You can close the app during a study. Finished steps are saved, and the study goes on when you open the app again. Your computer has to be on and awake for the work to continue.</p>
+<p>If a study is paused, the <b>Progress</b> tab says why. To go on, right-click the study in the list and choose <b>Resume research</b>.</p>
+<p><b>Cancel research</b> also stops its experiments, and a cancelled study cannot be resumed. You can research the same folder again: the earlier results move to <code>.research/archive</code>.</p></article>
+
+<article id="files"><h2>Where your files are</h2>
+<p>Everything is in the folder of your study. Removing a study from the list does not delete its folder.</p>
+<dl>
+  <div><dt><code>paper/main.pdf</code></dt><dd>The paper</dd></div>
+  <div><dt><code>.research/plan.md</code></dt><dd>The design of the experiments</dd></div>
+  <div><dt><code>.research/runs</code></dt><dd>The log and the numbers of each experiment</dd></div>
+  <div><dt><code>.research/literature.md</code></dt><dd>What the literature search found</dd></div>
+  <div><dt><code>.research/analysis</code></dt><dd>The analysis, and the numbers compared with the results</dd></div>
+</dl>
+<p>Folders that start with a dot are hidden on a Mac. Press <b>Command + Shift + .</b> in Finder to show them.</p></article>
+
+<article id="check"><h2>Before you use the paper</h2>
+<p>Agents make mistakes, also after a review. The checks find numbers that do not match the results and references that do not exist. They cannot tell whether the question, the method, or the conclusion is right.</p>
+<p>Read the whole paper, open the references it depends on, and follow the rules of your university or journal on the use of AI.</p></article>
+
+<article id="compute"><h2>Run experiments elsewhere</h2>
+<p>Experiments run on your computer unless you choose something else under <b>Run experiments on</b>.</p>
+<dl>
+  <div><dt>RunPod or SSH</dt><dd>Enter the SSH command and a folder on that machine. The app checks the connection first. Shut a rented machine down yourself afterwards, because it costs money while it is on.</dd></div>
+  <div><dt>Google Colab</dt><dd>Click <b>Add server</b> once. When the experiments start, a notebook opens in your browser and you sign in to Google.</dd></div>
+</dl>
+<p>Neither has been tested with a full study yet. Try a small one first.</p></article>
+
+<article id="undermind"><h2>Search papers with Undermind</h2>
+<p>Undermind finds papers for the literature review. Without it, the agents search the web. You need an Undermind account.</p>
+<ol>
+  <li>Open <b>Settings</b>, and under <b>Tools</b> click <b>Add</b> next to Undermind.</li>
+  <li>Click <b>Sign in</b>, and approve it in the browser.</li>
+  <li>The browser then opens a page that does not load. That is expected. Copy the whole address of that page and paste it in the app.</li>
+</ol>
+<p>That address contains a sign-in code, so do not send it to anyone.</p></article>
+
+<article id="language"><h2>Write in another language</h2>
+<p>Under <b>Paper language</b>, choose <b>Other</b> and write your language. For a language that is not in Latin letters, the first paper takes longer because its font is downloaded. Look at the finished pages with care, above all when the language is written from right to left.</p></article>
+
+<article id="privacy"><h2>Safety and privacy</h2>
+<ul>
+  <li><b>What leaves your computer.</b> The agents send what they read to their provider, such as Anthropic, OpenAI, or Google, under the terms of your account. Do not put data in the folder that you may not share with them.</li>
+  <li><b>What agents can do.</b> They run commands on your computer without asking for each one. Only start studies with files you trust, and keep a copy of important data elsewhere.</li>
+  <li><b>Your sign-ins.</b> They stay on your computer, and the zip contains none. You can share the zip, but never the folder <code>.research-orchestrator</code> in your home folder.</li>
+</ul></article>
+
+<article id="update"><h2>Update the app</h2>
+<p>Close the app, download the <a href="https://github.com/zynind/Research-Orchestrator/releases/latest">newest zip</a>, extract it, and open it as before. Your studies and sign-ins are kept, because they are not in the folder of the app. You can then delete the old one.</p></article>
+
+<article id="problems"><h2>Solve problems</h2>
+<dl>
+  <div><dt>The browser does not open</dt><dd>Double-click <b>Open-Windows</b> or <b>Open-Mac</b> again. If the app is already running, this only opens the browser.</dd></div>
+  <div><dt>The page does not load</dt><dd>The other window was probably closed. Open the app again.</dd></div>
+  <div><dt>Usage limit reached</dt><dd>Another agent takes over if you are signed in to one. Otherwise the study waits until your limit resets.</dd></div>
+  <div><dt>An agent takes no part</dt><dd>Open <b>Settings</b> and check that it is signed in. It then joins by itself.</dd></div>
+  <div><dt>The Paper tab is empty</dt><dd>On Windows, Internet Download Manager may take the PDF. In its options, under File types, add <code>127.0.0.1</code> to the sites it leaves alone.</dd></div>
+</dl>
+<p>Still stuck? <a href="https://github.com/zynind/Research-Orchestrator/issues">Report it on GitHub</a> with what you did and the last lines of the other window. Remove names and other private details first, because anyone can read it.</p></article>
+</main>
+</div>
+
+<footer class="footer"><div class="footer-inner">
+  <div class="footer-brand"><img src="../assets/icon.svg" alt="" width="20" height="20"><span>Research Orchestrator · Built on <a href="https://github.com/pingdotgg/t3code">T3 Code</a></span></div>
+  <div class="footer-links"><a href="https://github.com/zynind/Research-Orchestrator">GitHub</a><a href="https://github.com/zynind/Research-Orchestrator/releases">Releases</a><a href="../LICENSES.txt">Licenses</a></div>
+</div></footer>
+</div>
+<script src="../assets/docs.js?v=0" type="module"></script>
+</body>
+</html>

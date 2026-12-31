@@ -349,3 +349,49 @@ p, dd { color: var(--fg-muted); text-wrap: pretty; }
   .byo ul { grid-template-columns: minmax(0, 1fr); margin-top: 32px; gap: 16px; }
   .footer { margin-top: 72px; }
 }
+
+/* The guide */
+.docs { display: grid; grid-template-columns: 240px minmax(0, 720px); gap: 48px; align-items: start; padding: 48px max(32px, calc((100cqw - 1240px) / 2)) 0; }
+.docs aside { position: sticky; top: 104px; max-height: calc(100vh - 128px); overflow-y: auto; font-size: 14px; }
+.docs summary { display: none; }
+.toc, .toc > li { display: grid; gap: 8px; }
+.toc { gap: 24px; }
+.toc span { font-weight: 600; }
+.toc ul { display: grid; gap: 4px; }
+.toc a { display: block; padding: 4px 0 4px 12px; border-left: 1px solid var(--border-strong); color: var(--fg-muted); }
+.toc a:hover, .toc a[aria-current], .nav-link[aria-current] { color: var(--fg); }
+.toc a[aria-current] { border-left-color: var(--fg); }
+.docs h1 { font-size: 48px; }
+.docs h2 { font-size: 28px; letter-spacing: -0.025em; line-height: 1.2; }
+.docs h3 { margin-top: 24px; font-size: 18px; }
+.docs .lead { margin-top: 16px; font-size: 18px; }
+.docs article { margin-top: 48px; padding-top: 48px; border-top: 1px solid var(--border); scroll-margin-top: 8px; }
+.docs article > :is(p, ol, ul, dl) { margin-top: 16px; }
+.docs h3 + p { margin-top: 8px; }
+.docs :is(p, li, dd) { color: var(--fg-muted); line-height: 1.65; }
+.docs :is(p, li, dd) b, .docs code { color: var(--fg); font-weight: 500; }
+.docs code { font: 0.9em ui-monospace, "SF Mono", Consolas, monospace; overflow-wrap: anywhere; }
+.docs main a { color: var(--fg); text-decoration: underline; text-decoration-color: var(--blue-hover); text-underline-offset: 4px; }
+.docs article :is(ol, ul) { display: grid; gap: 8px; padding-left: 24px; }
+.docs article ol { list-style: decimal; }
+.docs article ul { list-style: disc; }
+.docs article img { width: 100%; height: auto; margin-top: 24px; border: 1px solid var(--border-strong); border-radius: 16px; }
+.docs article img + p { margin-top: 24px; }
+.docs dl > div { display: grid; grid-template-columns: 208px 1fr; gap: 24px; padding: 12px 0; border-top: 1px solid var(--border); }
+.docs dl > div:last-child { border-bottom: 1px solid var(--border); }
+.docs article > dl:last-child > div:last-child { padding-bottom: 0; border-bottom: 0; }
+.docs dt { font-weight: 500; line-height: 1.65; }
+@media (max-width: 900px) {
+  .docs { grid-template-columns: minmax(0, 1fr); gap: 32px; padding-top: 24px; }
+  .docs aside { position: static; max-height: none; }
+  .docs summary { display: list-item; padding: 12px 16px; border: 1px solid var(--border-strong); border-radius: 8px; font-size: 16px; font-weight: 500; cursor: pointer; }
+  .toc { padding: 24px 16px 0; }
+  .toc a { padding-block: 8px; }
+}
+@media (max-width: 600px) {
+  .docs { padding-inline: 16px; }
+  .docs h1 { font-size: 40px; }
+  .docs h2 { font-size: 24px; }
+  .docs dl > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+}
+@media (max-width: 480px) { .nav-github { display: none; } }

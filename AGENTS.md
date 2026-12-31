@@ -2,6 +2,8 @@
 
 Plain HTML and CSS, no build. A push to this branch publishes it. `oauth-client.json` is the client ID that Undermind reads: keep its address and content.
 
+The guide is `docs/index.html`. Every button and tab it names must exist in the app under that name.
+
 ## Design
 
 - **Shape**: one corner radius per kind of component, larger for larger ones. The inner radius follows the outer radius and the spacing between them. No pill-shaped buttons and tags.
