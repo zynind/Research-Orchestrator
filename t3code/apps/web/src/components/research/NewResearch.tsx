@@ -28,6 +28,12 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { Textarea } from "../ui/textarea";
 import { Switch } from "../ui/switch";
 import { FolderDialog } from "./FolderDialog";
+import {
+  clearNewResearch,
+  editNewResearch,
+  useNewResearchDraft,
+  type ComputeKind,
+} from "./newResearchDraft";
 import { ResearchWelcome } from "./ResearchWelcome";
 import {
   agentsReady,
@@ -39,7 +45,6 @@ import {
 import { useAddInstruction } from "./useAddInstruction";
 
 const COLAB = RESEARCH_TOOLS.colab;
-type ComputeKind = "local" | "ssh" | "colab";
 const LANGUAGES = ["English", "Bahasa Indonesia"];
 const OTHER = "other";
 
@@ -62,7 +67,6 @@ function Row({
 
 interface NewResearchProps {
   readonly environmentId: EnvironmentId;
-  readonly startFolder: string;
   readonly onStarted: (runId: string) => void;
 }
 
@@ -93,7 +97,7 @@ export function NewResearch(props: NewResearchProps) {
   );
 }
 
-function NewResearchForm({ environmentId, startFolder, onStarted }: NewResearchProps) {
+function NewResearchForm({ environmentId, onStarted }: NewResearchProps) {
   const gt = useGT();
   const m = useMessages();
   const id = useId();
@@ -110,19 +114,11 @@ function NewResearchForm({ environmentId, startFolder, onStarted }: NewResearchP
     label: "research start",
     reportFailure: false,
   });
-  const [folder, setFolder] = useState(startFolder);
-  const [instructions, setInstructions] = useState("");
-  // A start that failed after its instructions were saved must not save them again.
-  const [added, setAdded] = useState("");
+  const { folder, instructions, added, compute, ssh, dir, language, otherLanguage, checkpoints } =
+    useNewResearchDraft();
   const add = useAddInstruction(environmentId);
   const [browsing, setBrowsing] = useState(false);
-  const [compute, setCompute] = useState<ComputeKind>("local");
   const needsColab = compute === "colab" && !hasColab;
-  const [ssh, setSsh] = useState("");
-  const [dir, setDir] = useState("/workspace/research");
-  const [language, setLanguage] = useState("English");
-  const [otherLanguage, setOtherLanguage] = useState("");
-  const [checkpoints, setCheckpoints] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -154,7 +150,7 @@ function NewResearchForm({ environmentId, startFolder, onStarted }: NewResearchP
     const note = `${project}\n${instructions}`;
     if (instructions.trim() !== "" && note !== added) {
       await add(project, instructions);
-      setAdded(note);
+      editNewResearch({ added: note });
     }
     const input = {
       project,
@@ -188,7 +184,10 @@ function NewResearchForm({ environmentId, startFolder, onStarted }: NewResearchP
     setError(null);
     try {
       const runId = await begin();
-      if (runId !== null) onStarted(runId);
+      if (runId !== null) {
+        clearNewResearch();
+        onStarted(runId);
+      }
     } catch (cause) {
       setError(thrownErrorMessage(cause, m) ?? gt`Could not start the research.`);
     }
@@ -209,7 +208,7 @@ function NewResearchForm({ environmentId, startFolder, onStarted }: NewResearchP
             id={`${id}-folder`}
             list={`${id}-folders`}
             value={folder}
-            onChange={(event) => setFolder(event.target.value)}
+            onChange={(event) => editNewResearch({ folder: event.target.value })}
             autoComplete="off"
             spellCheck={false}
             required
@@ -225,7 +224,7 @@ function NewResearchForm({ environmentId, startFolder, onStarted }: NewResearchP
             start={folder}
             onClose={() => setBrowsing(false)}
             onPick={(picked) => {
-              setFolder(picked);
+              editNewResearch({ folder: picked });
               setBrowsing(false);
             }}
           />
@@ -240,14 +239,14 @@ function NewResearchForm({ environmentId, startFolder, onStarted }: NewResearchP
         <Textarea
           id={`${id}-instructions`}
           value={instructions}
-          onChange={(event) => setInstructions(event.target.value)}
+          onChange={(event) => editNewResearch({ instructions: event.target.value })}
         />
       </Row>
       <Row label={gt`Run experiments on`}>
         <Select
           value={compute}
           onValueChange={(value) => {
-            if (value !== null) setCompute(value);
+            if (value !== null) editNewResearch({ compute: value });
           }}
         >
           <SelectTrigger aria-label={gt`Run experiments on`}>
@@ -268,7 +267,7 @@ function NewResearchForm({ environmentId, startFolder, onStarted }: NewResearchP
             <Input
               id={`${id}-ssh`}
               value={ssh}
-              onChange={(event) => setSsh(event.target.value)}
+              onChange={(event) => editNewResearch({ ssh: event.target.value })}
               placeholder={gt`ssh -p 22 root@host`}
               autoComplete="off"
               spellCheck={false}
@@ -279,7 +278,7 @@ function NewResearchForm({ environmentId, startFolder, onStarted }: NewResearchP
             <Input
               id={`${id}-dir`}
               value={dir}
-              onChange={(event) => setDir(event.target.value)}
+              onChange={(event) => editNewResearch({ dir: event.target.value })}
               spellCheck={false}
               required
             />
@@ -309,7 +308,7 @@ function NewResearchForm({ environmentId, startFolder, onStarted }: NewResearchP
         <Select
           value={language}
           onValueChange={(value) => {
-            if (value !== null) setLanguage(value);
+            if (value !== null) editNewResearch({ language: value });
           }}
         >
           <SelectTrigger aria-label={gt`Paper language`}>
@@ -330,7 +329,7 @@ function NewResearchForm({ environmentId, startFolder, onStarted }: NewResearchP
           <Input
             id={`${id}-language`}
             value={otherLanguage}
-            onChange={(event) => setOtherLanguage(event.target.value)}
+            onChange={(event) => editNewResearch({ otherLanguage: event.target.value })}
             maxLength={60}
             required
           />
@@ -340,7 +339,7 @@ function NewResearchForm({ environmentId, startFolder, onStarted }: NewResearchP
         <Switch
           id={`${id}-approval`}
           checked={checkpoints}
-          onCheckedChange={(checked) => setCheckpoints(Boolean(checked))}
+          onCheckedChange={(checked) => editNewResearch({ checkpoints: Boolean(checked) })}
         />
       </Row>
       <Row label={gt`Models`}>

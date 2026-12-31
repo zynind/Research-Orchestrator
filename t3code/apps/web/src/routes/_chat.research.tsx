@@ -7,7 +7,6 @@ const text = (value: unknown) => (typeof value === "string" && value ? value : u
 export const Route = createFileRoute("/_chat/research")({
   validateSearch: (raw: Record<string, unknown>): ResearchSearch => ({
     run: text(raw.run),
-    folder: text(raw.folder),
     tab:
       raw.tab === "progress" ||
       raw.tab === "experiments" ||

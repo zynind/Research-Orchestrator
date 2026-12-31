@@ -44,8 +44,6 @@ type Tab = "chat" | "progress" | "experiments" | "paper" | "documents";
 
 export interface ResearchSearch {
   readonly run?: string | undefined;
-  /** The folder the form for a new research starts with. */
-  readonly folder?: string | undefined;
   readonly tab?: Exclude<Tab, "chat"> | undefined;
   /** The agent whose thread the chat stays on; without one it follows whoever works. */
   readonly thread?: string | undefined;
@@ -85,12 +83,7 @@ export function ResearchPage() {
   } else if (search.run === undefined) {
     body = installed ? (
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <NewResearch
-          key={search.folder}
-          environmentId={environmentId}
-          startFolder={search.folder ?? ""}
-          onStarted={(run) => go({ run })}
-        />
+        <NewResearch environmentId={environmentId} onStarted={(run) => go({ run })} />
       </div>
     ) : (
       <WorkflowsEmpty

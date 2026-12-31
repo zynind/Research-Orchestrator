@@ -27,6 +27,7 @@ import { requestCustomSnooze } from "../customSnoozeDialogStore";
 import { pickSnoozePreset, resolveSnoozePresets } from "../Sidebar.snooze";
 import { joinMenuGroups } from "../threadActionMenu.logic";
 import { toastManager } from "../ui/toast";
+import { editNewResearch } from "./newResearchDraft";
 import { isSnoozed, isUnread, paperTitle, researchFolder, studyTitle } from "./research.logic";
 
 type EntryChange = { readonly [K in keyof WorkflowRunEntry]?: WorkflowRunEntry[K] | undefined };
@@ -259,9 +260,10 @@ export function useResearchActions(environmentId: EnvironmentId) {
           return;
         }
         case "again":
-          return await withFolder(node, (folder) =>
-            navigate({ to: "/research", search: { folder } }),
-          );
+          return await withFolder(node, (folder) => {
+            editNewResearch({ folder });
+            return navigate({ to: "/research" });
+          });
         case "remove":
           return remove(node);
         case "cancel":
