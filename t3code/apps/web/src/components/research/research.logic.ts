@@ -14,7 +14,13 @@ export const RESEARCH_TOOLS = {
     name: "undermind",
     config: {
       enabled: true,
-      transport: { type: "http", url: "https://mcp.undermind.ai/mcp", headers: [] },
+      transport: {
+        type: "http",
+        url: "https://mcp.undermind.ai/mcp",
+        headers: [],
+        // Undermind registers no clients. It reads who asks from this document, in the branch gh-pages.
+        oauth: { clientId: "https://zynind.github.io/Research-Orchestrator/oauth-client.json" },
+      },
     },
   },
   colab: {

@@ -346,6 +346,14 @@ function Models({ environmentId }: { readonly environmentId: EnvironmentId }) {
   );
 }
 
+/** Saved before the server's sign-in needed a client, so that adding it again gives it one. */
+const lacksClient = (saved: McpServerConfig, config: McpServerConfig) =>
+  config.transport.type === "http" &&
+  config.transport.oauth !== undefined &&
+  saved.transport.type === "http" &&
+  saved.transport.url === config.transport.url &&
+  saved.transport.oauth === undefined;
+
 function Tools({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
   const navigate = useNavigate();
@@ -362,7 +370,7 @@ function Tools({ environmentId }: { readonly environmentId: EnvironmentId }) {
       title={title}
       description={description}
       control={
-        servers[name]?.enabled ? (
+        servers[name]?.enabled && !lacksClient(servers[name], config) ? (
           <Button size="sm" variant="ghost" render={<Link to="/settings/tools" />}>
             <T>Manage</T>
           </Button>
@@ -373,7 +381,10 @@ function Tools({ environmentId }: { readonly environmentId: EnvironmentId }) {
             onClick={() => {
               update({
                 mcpServers: {
-                  [name]: servers[name] ? { ...servers[name], enabled: true } : config,
+                  [name]:
+                    servers[name] && !lacksClient(servers[name], config)
+                      ? { ...servers[name], enabled: true }
+                      : config,
                 },
               });
               if (signsIn) void navigate({ to: "/settings/tools" });
