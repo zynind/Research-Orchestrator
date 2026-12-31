@@ -1,6 +1,6 @@
 name: Release
 
-# Makes the zips for people who only want to use the app, opens each on a clean computer, then publishes them.
+# Makes the zips for people who only want to use the app, opens each on a clean computer, then publishes it.
 # Push a tag to publish: git tag 2026-12-31 && git push origin 2026-12-31. A second one that day ends in .2.
 on:
   push:
@@ -17,7 +17,7 @@ on:
 permissions:
   contents: read
 
-# A newer tag stops the run of an older one, which would become the latest release if it ended last.
+# A newer tag stops the run of an older one, whose missing zips nobody needs any more.
 concurrency:
   group: release-${{ github.ref_type == 'tag' && 'tag' || github.run_id }}
   cancel-in-progress: true
@@ -61,7 +61,7 @@ jobs:
           path: release/*-linux-x64.zip
           compression-level: 0
 
-  test:
+  release:
     needs: build
     if: ${{ !cancelled() && (needs.build.result == 'success' || inputs.release) }}
     strategy:
@@ -72,58 +72,12 @@ jobs:
           - { os: macos-15, target: mac-arm64 }
           - { os: macos-15-intel, target: mac-x64 }
           - { os: ubuntu-24.04, target: linux-x64 }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          sparse-checkout: scripts
-      - uses: actions/download-artifact@v8
-        if: ${{ !inputs.release }}
-        with:
-          name: package-${{ matrix.target }}
-          path: packages
-      - if: ${{ inputs.release }}
-        run: gh release download ${{ inputs.release }} --pattern "*${{ matrix.target }}.zip" --dir packages
-        env:
-          GH_TOKEN: ${{ github.token }}
-      - run: npm install --no-save playwright@1.64.1 && npx playwright install --only-shell chromium
-      - run: node scripts/test-package.mjs packages/Research-Orchestrator-${{ matrix.target }}.zip shots --new-user
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: shots-${{ matrix.target }}
-          path: shots
-
-  publish:
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: test
-    runs-on: ubuntu-24.04
+    name: ${{ matrix.target }}
     permissions:
       contents: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: package-*
-          merge-multiple: true
-      - run: |
-          # GitHub now and then fails at the last moment, which leaves a draft behind.
-          publish() {
-            gh release create "$GITHUB_REF_NAME" --latest ./*.zip --repo "$GITHUB_REPOSITORY" --title "Research Orchestrator $GITHUB_REF_NAME" --notes "Download the zip for your computer, extract it, and double-click **Open-Windows.bat** or **Open-Mac.command**. On Linux, right-click **Open-Linux.sh** and choose Run as a Program. Nothing else has to be installed.
-
-          - Windows: Research-Orchestrator-win-x64.zip
-          - Mac with Apple chip (M1 or later): Research-Orchestrator-mac-arm64.zip
-          - Mac with Intel chip: Research-Orchestrator-mac-x64.zip
-          - Linux (Intel or AMD): Research-Orchestrator-linux-x64.zip
-
-          The first time, Windows may ask: choose More info > Run anyway. On a Mac: System Settings > Privacy & Security > Open Anyway."
-          }
-          for wait in 30 60 120; do
-            publish && exit 0
-            sleep $wait
-            gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq ".[] | select(.draft and .tag_name == \"$GITHUB_REF_NAME\") | .id" |
-              xargs -I{} gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/{}"
-          done
-          publish
-        env:
-          GH_TOKEN: ${{ github.token }}
+    # Each kind of computer is tested and published on its own, so a missing Mac holds up nobody else.
+    uses: ./.github/workflows/release-one.yml
+    with:
+      os: ${{ matrix.os }}
+      target: ${{ matrix.target }}
+      release: ${{ inputs.release || '' }}
