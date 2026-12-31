@@ -1,0 +1,28 @@
+# Research Orchestrator
+
+> A free app for Windows and Mac that turns a research plan into a paper. Claude, GPT, and Gemini agents design the study, write the code, run the experiments, analyze the results, and write the paper in LaTeX and PDF, and they review each other's work. It runs on the user's own computer with the user's own subscriptions.
+
+- Input: one folder that holds a research plan (.docx, .pdf, .md, .txt, or .tex) and the data.
+- The person approves the design, the pilot, and the paper draft, unless they turn that off.
+- Programs, not agents, compare the numbers in the paper with the result files and look up the references in Crossref and arXiv.
+- Agents: Claude Code, Codex, and Antigravity. One is enough; two or more can review each other.
+- Agents run commands on the computer without asking for each one, and send what they read to their provider.
+- Experiments run on the user's computer. RunPod, other machines over SSH, and Google Colab can be chosen, but have not been tested with a full study.
+- The zips are not signed, so Windows and Mac may warn the first time.
+- Built on T3 Code, an independent project by T3 Tools.
+
+## Guide
+
+- [Guide in Markdown](https://zynind.github.io/Research-Orchestrator/docs/index.md): install, sign in, run a study, find the results, options, privacy, and solving problems
+- [Guide as a web page](https://zynind.github.io/Research-Orchestrator/docs/)
+
+## Download
+
+- [Windows](https://github.com/zynind/Research-Orchestrator/releases/latest/download/Research-Orchestrator-win-x64.zip)
+- [Mac with an Apple chip](https://github.com/zynind/Research-Orchestrator/releases/latest/download/Research-Orchestrator-mac-arm64.zip)
+- [Mac with an Intel chip](https://github.com/zynind/Research-Orchestrator/releases/latest/download/Research-Orchestrator-mac-x64.zip)
+
+## Optional
+
+- [README](https://raw.githubusercontent.com/zynind/Research-Orchestrator/main/README.md): how the research works in detail, the command line, and development
+- [Source code](https://github.com/zynind/Research-Orchestrator)

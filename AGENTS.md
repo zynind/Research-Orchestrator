@@ -2,7 +2,7 @@
 
 Plain HTML and CSS, no build. A push to this branch publishes it. `oauth-client.json` is the client ID that Undermind reads: keep its address and content.
 
-The guide is `docs/index.html`. Every button and tab it names must exist in the app under that name.
+The guide is `docs/index.html`. Every button and tab it names must exist in the app under that name. Publishing also writes it as Markdown for language models. `llms.txt` sums the app up for them: change it when the app does.
 
 ## Design
 
