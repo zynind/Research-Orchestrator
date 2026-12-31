@@ -9,7 +9,7 @@ import { formatShortTimestamp, formatUpcomingTimestamp } from "../../timestampFo
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { useWorkName } from "./AgentChat";
-import { AgentIcon, useAgentProviders } from "./AgentIcon";
+import { AgentIcon, agentName, useAgentProviders } from "./AgentIcon";
 import {
   agentWork,
   experimentInText,
@@ -192,7 +192,7 @@ export function ActivityTable({
     if (by === "coordinator") return gt`Coordinator`;
     if (by === "person") return gt({ context: "the person using the app" })`You`;
     const provider = providers.find(({ instanceId }) => instanceId === by.instanceId);
-    return provider?.displayName ?? by.instanceId ?? gt`Agent`;
+    return provider === undefined ? (by.instanceId ?? gt`Agent`) : agentName(provider);
   };
   const modelOf = ({ by }: Activity) =>
     typeof by === "string" || by.instanceId === null || by.model === null

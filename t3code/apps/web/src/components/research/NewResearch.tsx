@@ -15,7 +15,7 @@ import { FolderOpenIcon } from "lucide-react";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
-import { newProjectId } from "../../lib/utils";
+import { cn, newProjectId } from "../../lib/utils";
 import { useProjects } from "../../state/entities";
 import { useEnvironmentProvidersIgnoringCheckedAt } from "../../state/environments";
 import { projectEnvironment } from "../../state/projects";
@@ -51,14 +51,22 @@ const OTHER = "other";
 function Row({
   label,
   htmlFor,
+  tall = false,
   children,
 }: {
   readonly label: string;
   readonly htmlFor?: string;
+  /** The label stands beside the first line of a field with several. */
+  readonly tall?: boolean;
   readonly children: ReactNode;
 }) {
   return (
-    <div className="grid gap-2 sm:grid-cols-[10rem_1fr] sm:items-center">
+    <div
+      className={cn(
+        "grid gap-2 sm:grid-cols-[10rem_1fr]",
+        tall ? "sm:items-start sm:*:first:pt-2" : "sm:items-center",
+      )}
+    >
       <Label {...(htmlFor === undefined ? {} : { htmlFor })}>{label}</Label>
       <div className="min-w-0">{children}</div>
     </div>
@@ -235,7 +243,7 @@ function NewResearchForm({ environmentId, onStarted }: NewResearchProps) {
           ))}
         </datalist>
       </Row>
-      <Row label={gt`Instructions`} htmlFor={`${id}-instructions`}>
+      <Row tall label={gt`Instructions`} htmlFor={`${id}-instructions`}>
         <Textarea
           id={`${id}-instructions`}
           value={instructions}

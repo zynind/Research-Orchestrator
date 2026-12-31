@@ -485,6 +485,7 @@ import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-reque
 import { useDraftEnvironmentRouting } from "./chat/useDraftEnvironmentRouting";
 import { branchMismatchBannerItem, extensionStatusBannerItem } from "./chat/ThreadActivityBanners";
 import { ThreadNow, ThreadSyncStatus } from "./chat/ThreadNow";
+import { readableName, RESEARCH_WORKFLOW } from "./research/research.logic";
 import { threadRuntimeIsActive, type ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import { resolveUnstartedThreadModelSelection } from "@t3tools/client-runtime/state/unstarted-thread-model";
 import { useDelayedStatus } from "../hooks/useDelayedStatus";
@@ -3014,12 +3015,20 @@ export default function ChatView(props: ChatViewProps) {
     if (origin === null) return null;
     if (origin.kind === "workflow") {
       const { environmentId: env, runId: run, workflow, step } = origin.run;
-      const title = `${workflow} · ${step}`;
+      const research = workflow === RESEARCH_WORKFLOW;
+      // The Research page around it already says whose thread this is.
+      if (research && embedded) return null;
+      const title = research
+        ? `${readableName(workflow)} · ${readableName(step.replaceAll("/", " "))}`
+        : `${workflow} · ${step}`;
       return {
         kind: origin.kind,
         title,
         description: gt`Open workflow run: ${{ title }}`,
-        open: (): void => void navigate({ to: "/workflows", search: { env, run } }),
+        open: (): void =>
+          void (research
+            ? navigate({ to: "/research", search: { run } })
+            : navigate({ to: "/workflows", search: { env, run } })),
       };
     }
     const { ref } = origin;

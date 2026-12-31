@@ -4,7 +4,7 @@ import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { WorkflowStep } from "@t3tools/contracts/workflow";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { CheckIcon, EllipsisIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, EllipsisIcon } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useAssetUrlState } from "../../assets/assetUrls";
@@ -51,7 +51,7 @@ export interface ResearchSearch {
 
 function Note({ children }: { readonly children: ReactNode }) {
   return (
-    <p role="status" className="p-6 text-sm text-muted-foreground">
+    <p role="status" className="p-5 text-sm text-muted-foreground">
       {children}
     </p>
   );
@@ -69,9 +69,7 @@ export function ResearchPage() {
 
   let body: ReactNode;
   if (environmentId === null) {
-    body = (
-      <Note>{starting ? <T>Loading research…</T> : <T>Not connected to a T3 Code server.</T>}</Note>
-    );
+    body = <Note>{starting ? <T>Loading research…</T> : <T>Not connected to the server.</T>}</Note>;
   } else if (error !== null && nodes.length === 0) {
     body = <Note>{error}</Note>;
   } else if (loading) {
@@ -290,7 +288,11 @@ function ResearchRun({
                   key={node.run.status === "paused" ? "paused" : "running"}
                   defaultOpen={node.run.status === "paused"}
                 >
-                  <CollapsibleTrigger className="w-full px-5 py-3 text-start text-sm text-muted-foreground hover:text-foreground">
+                  <CollapsibleTrigger className="group flex w-full items-center gap-1 px-5 py-3 text-start text-sm text-muted-foreground hover:text-foreground">
+                    <ChevronRightIcon
+                      aria-hidden
+                      className="size-4 group-data-panel-open:rotate-90"
+                    />
                     <T>Technical details of every step</T>
                   </CollapsibleTrigger>
                   <CollapsiblePanel>

@@ -14,6 +14,7 @@ import {
   readableName,
   type ResearchExperiment,
 } from "./research.logic";
+import { WorkingIcon } from "./Working";
 
 const SHOWN_NUMBERS = 3;
 const LOG_LINES = 20;
@@ -121,6 +122,7 @@ function ExperimentRow({
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(Date.now);
   const running = experiment.state === "running";
+  const planned = experiment.state === "planned";
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- runs the clock behind a running experiment's elapsed time
   useEffect(() => {
     if (!running) return;
@@ -145,7 +147,6 @@ function ExperimentRow({
           (experiment.endedAt === null ? now : Date.parse(experiment.endedAt)) -
             Date.parse(experiment.startedAt),
         );
-  const planned = experiment.state === "planned";
   return (
     <Fragment>
       <TableRow>
@@ -165,7 +166,16 @@ function ExperimentRow({
           )}
         </TableCell>
         <TableCell className="align-top">
-          <span className={cn(experiment.state === "failed" && "text-destructive-foreground")}>
+          <span
+            className={cn(
+              "flex items-center gap-1.5",
+              experiment.state === "failed" && "text-destructive-foreground",
+              experiment.state === "succeeded" && "text-success-foreground",
+              running && "text-info-foreground",
+              planned && "text-muted-foreground",
+            )}
+          >
+            {running ? <WorkingIcon /> : null}
             {states[experiment.state]}
           </span>
         </TableCell>
