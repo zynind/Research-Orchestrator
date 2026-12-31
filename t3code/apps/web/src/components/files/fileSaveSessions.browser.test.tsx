@@ -6,7 +6,7 @@ import {
   ProjectWriteFileError,
 } from "@t3tools/contracts";
 import { fileContentRevision } from "@t3tools/shared/fileContentRevision";
-import { Cause } from "effect";
+import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { StrictMode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";

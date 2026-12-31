@@ -36,6 +36,7 @@ function useRunFile(
   );
   const { refresh } = query;
   const { state } = experiment;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls the file of a running experiment, which the server does not push
   useEffect(() => {
     refresh();
     if (state !== "running") return;
@@ -115,6 +116,7 @@ function ExperimentRow({
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(Date.now);
   const running = experiment.state === "running";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- runs the clock behind a running experiment's elapsed time
   useEffect(() => {
     if (!running) return;
     const timer = setInterval(() => setNow(Date.now()), REFRESH_MS);

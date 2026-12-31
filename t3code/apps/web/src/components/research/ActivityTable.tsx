@@ -1,11 +1,12 @@
 import type { EnvironmentId, WorkflowStep, WorkflowTurn } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { formatShortTimestamp, formatUpcomingTimestamp } from "../../timestampFormat";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { useWorkName } from "./AgentChat";
 import { AgentIcon, useAgentProviders } from "./AgentIcon";
 import {
@@ -17,6 +18,24 @@ import {
 } from "./research.logic";
 
 const dayFormat = new Intl.DateTimeFormat("en", { weekday: "long", day: "numeric", month: "long" });
+
+function WithTooltip({
+  label,
+  children,
+}: {
+  readonly label: string | null;
+  readonly children: ReactNode;
+}) {
+  const row = <span className="flex items-center gap-2">{children}</span>;
+  return label === null ? (
+    row
+  ) : (
+    <Tooltip>
+      <TooltipTrigger render={row} />
+      <TooltipPopup>{label}</TooltipPopup>
+    </Tooltip>
+  );
+}
 
 /** What an agent step does, in words. */
 function useAgentActivity() {
@@ -208,22 +227,24 @@ export function ActivityTable({
               <Fragment key={row.key}>
                 {severalDays && (before === undefined || dayOf(before) !== dayOf(row)) ? (
                   <TableRow>
-                    <TableCell colSpan={3} className="pt-4 text-xs text-muted-foreground">
-                      {dayOf(row)}
+                    <TableCell colSpan={3}>
+                      <div className="pt-2 text-xs text-muted-foreground">{dayOf(row)}</div>
                     </TableCell>
                   </TableRow>
                 ) : null}
                 <TableRow>
-                  <TableCell className="align-top text-muted-foreground tabular-nums">
-                    <time dateTime={row.at}>{formatShortTimestamp(row.at, timestampFormat)}</time>
+                  <TableCell className="align-top">
+                    <time dateTime={row.at} className="text-muted-foreground tabular-nums">
+                      {formatShortTimestamp(row.at, timestampFormat)}
+                    </time>
                   </TableCell>
                   <TableCell className="align-top">
-                    <span className="flex items-center gap-2" title={modelOf(row) ?? undefined}>
+                    <WithTooltip label={modelOf(row)}>
                       {typeof row.by === "string" ? null : (
                         <AgentIcon environmentId={environmentId} instanceId={row.by.instanceId} />
                       )}
                       {who(row)}
-                    </span>
+                    </WithTooltip>
                   </TableCell>
                   <TableCell className="min-w-64 align-top whitespace-normal">
                     <span className={cn(bad && "text-destructive-foreground")}>

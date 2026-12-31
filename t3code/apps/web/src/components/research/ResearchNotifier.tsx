@@ -31,6 +31,7 @@ function Notifier({ environmentId }: { readonly environmentId: EnvironmentId }) 
   const news = loading || error !== null ? null : researchNews(nodes);
   // What was there when the app opened is shown by the list and is not news.
   const known = useRef<ReadonlySet<string> | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- plays sounds and shows notifications for runs that changed on the server
   useEffect(() => {
     if (news === null) return;
     const before = known.current;

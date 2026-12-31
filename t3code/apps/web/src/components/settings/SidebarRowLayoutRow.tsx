@@ -431,6 +431,7 @@ function SidebarRowLayoutEditor({
       </div>
       {/* The dialog animates with a transform, which would offset a fixed overlay inside it.
           Outside it, the overlay must let the release through, or the next click closes the dialog. */}
+      {/* oxlint-disable-next-line t3code/no-portal-to-main-window -- Settings never shows in a pop-out window. */}
       {createPortal(
         <DragOverlay className="pointer-events-none" dropAnimation={null} zIndex={100}>
           {draggedToken ? <ItemChip token={draggedToken} lifted /> : null}

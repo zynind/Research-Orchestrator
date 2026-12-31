@@ -8,6 +8,7 @@ import { useThreadContextDragGhost } from "./threadContextDrag";
 export function ThreadContextDragGhost() {
   const ghost = useThreadContextDragGhost();
   if (ghost === null) return null;
+  // oxlint-disable-next-line t3code/no-portal-to-main-window -- Threads are dragged from the sidebar, which only the main window has.
   return createPortal(
     <div
       aria-hidden="true"

@@ -47,6 +47,16 @@ const cachedInclude = await cachedTestInclude();
 
 const RESTRICTED_IMPORT_PATHS = [
   {
+    name: "effect",
+    message: 'Import each Effect module from its subpath: import * as Effect from "effect/Effect".',
+  },
+  {
+    name: "react-native-reanimated",
+    importNames: ["withRepeat"],
+    message:
+      "A looping Reanimated animation commits every frame and starves React's commits. Loop with React Native's Animated and useNativeDriver: true.",
+  },
+  {
     name: "react-native",
     importNames: ["FlatList"],
     message:
@@ -530,6 +540,7 @@ export default defineConfig({
       "t3code/no-polling-loop-in-tests": "error",
       "t3code/no-layout-command-approval-writes": "error",
       "t3code/no-raw-mcp-registration": "error",
+      "t3code/no-renamed-service-import": "error",
       "t3code/no-real-time-wait-in-tests": "error",
       "t3code/no-test-in-loop": "error",
       "t3code/no-test-timeout-or-unreasoned-skip": "error",
@@ -791,6 +802,11 @@ export default defineConfig({
           "**/*.{test,spec,story}.{ts,tsx,js,jsx,mts,cts,mjs,cjs}",
         ],
         rules: { "t3code/no-raw-resize-observer": "error" },
+      },
+      {
+        files: ["apps/web/src/**"],
+        excludeFiles: ["**/*.test.{ts,tsx}"],
+        rules: { "t3code/no-portal-to-main-window": "error" },
       },
       {
         files: ["apps/web/src/**"],

@@ -6,7 +6,7 @@ import {
   type PullRequestRef,
   type PullRequestReviewGuideResult,
 } from "@t3tools/contracts";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 

@@ -1,6 +1,8 @@
+import { minuteTick } from "@t3tools/client-runtime/clock";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { CodeXmlIcon, FlaskConicalIcon } from "lucide-react";
+import { useSyncExternalStore } from "react";
 
 import type { EnvironmentId } from "@t3tools/contracts";
 
@@ -21,8 +23,9 @@ function ResearchDot() {
 function UnreadDot({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
   const { nodes } = useResearchRuns(environmentId);
+  const now = Date.parse(`${useSyncExternalStore(minuteTick.subscribe, minuteTick.getSnapshot)}Z`);
   const { entries, unread } = useResearchActions(environmentId);
-  const { pinned, active } = arrangeRuns(nodes, entries, Date.now());
+  const { pinned, active } = arrangeRuns(nodes, entries, now);
   return [...pinned, ...active].some(unread) ? (
     <span
       role="img"

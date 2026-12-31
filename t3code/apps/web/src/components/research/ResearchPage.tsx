@@ -213,6 +213,7 @@ function ResearchRun({
   );
   const { refresh } = detail;
   const readTurn = useRef(turn);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the run again when the server reports another turn, which does not change the run
   useEffect(() => {
     if (readTurn.current === turn) return;
     readTurn.current = turn;
@@ -290,32 +291,34 @@ function ResearchRun({
                 onOpenThread={(thread) => go({ run: runId, thread })}
               />
               {/* A paused run says why, and is resumed, in its steps, so they come first. */}
-              <Collapsible
-                key={node.run.status === "paused" ? "paused" : "running"}
-                defaultOpen={node.run.status === "paused"}
-                className={node.run.status === "paused" ? "-order-1 border-b" : "border-t"}
-              >
-                <CollapsibleTrigger className="w-full px-5 py-3 text-start text-sm text-muted-foreground hover:text-foreground">
-                  <T>Technical details of every step</T>
-                </CollapsibleTrigger>
-                <CollapsiblePanel>
-                  <WorkflowRunFeed
-                    key={runId}
-                    environmentId={environmentId}
-                    node={node}
-                    parent={null}
-                    shownTab={null}
-                    embedded
-                    onSelect={(next) => {
-                      if (next !== null) go({ run: next });
-                    }}
-                    onOpenThread={(thread) => go({ run: runId, thread: thread.threadId })}
-                    onOpenReference={(reference) => {
-                      if (reference.url !== null) window.open(reference.url, "_blank", "noopener");
-                    }}
-                  />
-                </CollapsiblePanel>
-              </Collapsible>
+              <div className={node.run.status === "paused" ? "-order-1 border-b" : "border-t"}>
+                <Collapsible
+                  key={node.run.status === "paused" ? "paused" : "running"}
+                  defaultOpen={node.run.status === "paused"}
+                >
+                  <CollapsibleTrigger className="w-full px-5 py-3 text-start text-sm text-muted-foreground hover:text-foreground">
+                    <T>Technical details of every step</T>
+                  </CollapsibleTrigger>
+                  <CollapsiblePanel>
+                    <WorkflowRunFeed
+                      key={runId}
+                      environmentId={environmentId}
+                      node={node}
+                      parent={null}
+                      shownTab={null}
+                      embedded
+                      onSelect={(next) => {
+                        if (next !== null) go({ run: next });
+                      }}
+                      onOpenThread={(thread) => go({ run: runId, thread: thread.threadId })}
+                      onOpenReference={(reference) => {
+                        if (reference.url !== null)
+                          window.open(reference.url, "_blank", "noopener");
+                      }}
+                    />
+                  </CollapsiblePanel>
+                </Collapsible>
+              </div>
             </div>
           ) : tab === "experiments" ? (
             <Experiments

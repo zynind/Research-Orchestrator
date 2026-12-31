@@ -29,7 +29,7 @@ import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import { layer as layerProviderRegistry } from "../provider/testUtils/providerRegistryMock.ts";
+import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapter.ts";
 import * as AutoRouteWorker from "./AutoRouteWorker.ts";
@@ -77,7 +77,7 @@ const limitedThread = (
     >;
   }) => Effect.Effect<void, never, Scope>,
   workflowRun?: OrchestrationV2WorkflowOrigin,
-  registry = layerProviderRegistry([serverProvider(claude), serverProvider(codex)]),
+  registry = ProviderRegistryMock.layer([serverProvider(claude), serverProvider(codex)]),
 ) =>
   Effect.gen(function* () {
     const cwd = yield* checkpointWorkspace("auto-route");
@@ -336,7 +336,7 @@ describe("auto route", () => {
             }),
         };
       }),
-    ).pipe(Layer.provide(layerProviderRegistry()));
+    ).pipe(Layer.provide(ProviderRegistryMock.layer()));
     return limitedThread(
       [],
       (t) =>
