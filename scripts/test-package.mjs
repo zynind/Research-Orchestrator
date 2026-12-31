@@ -64,18 +64,17 @@ try {
     await page.getByRole("heading", { name: "Welcome" }).waitFor({ timeout: 60_000 });
     await page.screenshot({ path: join(shots, "1-welcome.png") });
     const installs = page.getByRole("button", { name: "Install", exact: true });
-    assert.equal(await installs.count(), 2, "Claude and Codex are offered");
-    // Both at once. Each is ready when its button to sign in can be used, which it cannot during the install.
-    await installs.first().click();
-    await installs.last().click();
+    assert.equal(await installs.count(), 3, "Claude, Codex, and Gemini are offered");
+    // All at once. Each is ready when its button to sign in can be used, which it cannot during the install.
+    for (let left = 3; left > 0; left--) await installs.first().click();
     await sleep(3_000);
     await page.screenshot({ path: join(shots, "2-installing.png") });
     const signIns = page.getByRole("button", { name: /^Sign in/, disabled: false });
     const from = Date.now();
-    while ((await signIns.count()) < 2 && Date.now() - from < 300_000) await sleep(1_000);
+    while ((await signIns.count()) < 3 && Date.now() - from < 300_000) await sleep(1_000);
     await page.screenshot({ path: join(shots, "3-sign-in.png") });
-    assert.equal(await signIns.count(), 2, (await page.locator("body").innerText()).slice(0, 2_000));
-    console.log(`Claude and Codex were installed after ${Math.round((Date.now() - from) / 1000)} seconds.`);
+    assert.equal(await signIns.count(), 3, (await page.locator("body").innerText()).slice(0, 2_000));
+    console.log(`Claude, Codex, and Gemini were installed after ${Math.round((Date.now() - from) / 1000)} seconds.`);
   } else {
     await page.getByRole("heading", { name: /New research|Welcome/ }).waitFor({ timeout: 60_000 });
     await page.screenshot({ path: join(shots, "1.png") });

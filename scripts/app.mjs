@@ -5,7 +5,7 @@
 //   --no-browser  print the sign-in link instead
 //   --build-only  stop after the build
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -114,6 +114,12 @@ if (await answers()) {
     if (status === 0) continue;
     const reason = stderr?.match(/^.*Error: .*$/m)?.[0] ?? error?.message ?? stderr?.trim().split("\n").at(-1);
     console.log(`\nNOTE: ${agents[name]} is installed but does not start, so research cannot use it.\n${reason}\n`);
+  }
+  // T3 Code leaves Gemini off, which hides that it is on this computer or can be installed.
+  const settings = join(data, "userdata/settings.json");
+  if (!existsSync(join(data, "userdata"))) {
+    mkdirSync(dirname(settings), { recursive: true });
+    writeFileSync(settings, JSON.stringify({ providerInstances: { antigravity: { driver: "antigravity", enabled: true } } }));
   }
   console.log("Starting the app. Keep this window open; close it to stop.\n");
   const child = spawn(
