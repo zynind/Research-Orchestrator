@@ -23,8 +23,6 @@ section { padding-top: 96px; }
 h1, h2 { font-weight: 600; letter-spacing: -0.04em; line-height: 1.05; text-wrap: balance; }
 h1 { font-size: clamp(40px, 5.4vw, 80px); }
 h2 { font-size: clamp(36px, 5vw, 64px); }
-/* A straight letter starts a little inside its own box, which shows at this size. */
-.edge { margin-left: -0.07em; font-style: normal; }
 h3 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
 p, dd { color: var(--fg-muted); text-wrap: pretty; }
 
