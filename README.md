@@ -4,6 +4,8 @@ Automated research from a research plan to a paper in PDF, built on [T3 Code](ht
 
 The agents use their official CLIs (Claude Code, Codex, Antigravity) with your subscriptions, at no API cost.
 
+New here? Read the [**guide**](https://zynind.github.io/Research-Orchestrator/docs/): install, start a study, follow it, and solve problems.
+
 ## Download and open
 
 1. Download the zip for your computer:
