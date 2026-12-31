@@ -65,8 +65,12 @@ async function installExternals(into: string, { platform, arch }: (typeof TARGET
     for (const entry of readdirSync(dir)) if (entry !== name) rmSync(join(dir, entry), { recursive: true });
   };
   keepOnly(join(modules, "node-pty/prebuilds"), `${os}-${arch}`);
-  keepOnly(join(modules, "onnxruntime-node/bin/napi-v6"), os);
-  keepOnly(join(modules, "onnxruntime-node/bin/napi-v6", os), arch);
+  const speech = join(modules, "onnxruntime-node/bin/napi-v6");
+  // There is none for Intel Macs. Only the cleanup of dictated text uses it, and loads it then.
+  if (existsSync(join(speech, os, arch))) {
+    keepOnly(speech, os);
+    keepOnly(join(speech, os), arch);
+  } else rmSync(speech, { recursive: true });
   const helper = join(modules, `node-pty/prebuilds/${os}-${arch}/spawn-helper`);
   if (existsSync(helper)) chmodSync(helper, 0o755);
   for (const entry of ["pnpm-workspace.yaml", "pnpm-lock.yaml", "patches", "node_modules/.pnpm", "node_modules/.modules.yaml", "node_modules/.pnpm-workspace-state-v1.json"])
