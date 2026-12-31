@@ -1,0 +1,11 @@
+{
+  "client_id": "https://zynind.github.io/Research-Orchestrator/oauth-client.json",
+  "client_name": "Research Orchestrator",
+  "client_uri": "https://github.com/zynind/Research-Orchestrator",
+  "redirect_uris": ["http://127.0.0.1/callback", "http://localhost/callback"],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "application_type": "native",
+  "token_endpoint_auth_method": "none",
+  "scope": "mcp"
+}
