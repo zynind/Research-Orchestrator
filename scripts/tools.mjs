@@ -22,6 +22,10 @@ export const TARGETS = {
     platform: "win", arch: "x64", node: "win-x64.zip", other: "x86_64-pc-windows-msvc.zip",
     tectonicSha: "f61ce51f0b0ade1015b7de7ef368541c5424e9756ecbd0d7af97d6d48030845f",
   },
+  "linux-x64": {
+    platform: "linux", arch: "x64", node: "linux-x64.tar.gz", other: "x86_64-unknown-linux-musl.tar.gz",
+    tectonicSha: "8533d07f9ccbd7a65824b9e0459041bca34af1eb33daba48f59215593753a3b7",
+  },
 };
 
 const get = async (url) => {

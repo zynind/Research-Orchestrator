@@ -62,7 +62,7 @@ const env = {
 };
 const child = windows
   ? spawn(join(system32, "cmd.exe"), ["/d", "/c", join(app, "Open-Windows.bat"), "--no-browser"], { env: { ...env, Path: env.PATH }, cwd: work })
-  : spawn(join(app, "Open-Mac.command"), ["--no-browser"], { env, cwd: work, detached: true });
+  : spawn(join(app, process.platform === "linux" ? "Open-Linux.sh" : "Open-Mac.command"), ["--no-browser"], { env, cwd: work, detached: true });
 for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => (log += data));
 // An update opens the app again as another process, so the port tells which one it is.
 const stop = () => {

@@ -1,7 +1,7 @@
 RESEARCH ORCHESTRATOR
 
 1. Extract the whole zip. On Windows: right-click it > Extract All.
-2. Double-click Open-Windows or Open-Mac.
+2. Double-click Open-Windows or Open-Mac. On Linux: right-click Open-Linux.sh > Run as a Program.
 3. The browser opens by itself. Keep the other window open while you use the app.
 
 Nothing else has to be installed. The app finds Claude, Codex, and Gemini on your

@@ -30,26 +30,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: t3code/package.json
-      # The versions in scripts/tools.mjs.
-      - uses: astral-sh/setup-uv@v10.4.2
-        with:
-          version: 0.13.6
-          enable-cache: false
-      - run: |
-          mkdir -p tools
-          curl -fsSL "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%40${TECTONIC}/tectonic-${TECTONIC}-x86_64-unknown-linux-musl.tar.gz" | tar -xz -C tools
-          ln -s "$(which uv)" tools/uv
-          node scripts/app.mjs --build-only
-        env:
-          TECTONIC: 0.17.0
+      - run: ./Open-Linux.sh --build-only
       - uses: actions/cache@v6
         with:
           path: release/.latex
           key: latex-${{ hashFiles('scripts/latex/*') }}
-      - run: node scripts/package.ts mac-arm64 mac-x64 win-x64
+      - run: tools/node scripts/package.ts
         env:
           RELEASE: ${{ github.ref_type == 'tag' && github.ref_name || '2000-01-02' }}
       - run: ls -lh release
@@ -69,6 +55,11 @@ jobs:
           name: package-mac-x64
           path: release/*-mac-x64.zip
           compression-level: 0
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-linux-x64
+          path: release/*-linux-x64.zip
+          compression-level: 0
 
   test:
     needs: build
@@ -80,6 +71,7 @@ jobs:
           - { os: windows-2025, target: win-x64 }
           - { os: macos-15, target: mac-arm64 }
           - { os: macos-15-intel, target: mac-x64 }
+          - { os: ubuntu-24.04, target: linux-x64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -115,11 +107,12 @@ jobs:
           pattern: package-*
           merge-multiple: true
       - run: |
-          gh release create "$GITHUB_REF_NAME" --latest ./*.zip --repo "$GITHUB_REPOSITORY" --title "Research Orchestrator $GITHUB_REF_NAME" --notes "Download the zip for your computer, extract it, and double-click **Open-Windows.bat** or **Open-Mac.command**. Nothing else has to be installed.
+          gh release create "$GITHUB_REF_NAME" --latest ./*.zip --repo "$GITHUB_REPOSITORY" --title "Research Orchestrator $GITHUB_REF_NAME" --notes "Download the zip for your computer, extract it, and double-click **Open-Windows.bat** or **Open-Mac.command**. On Linux, right-click **Open-Linux.sh** and choose Run as a Program. Nothing else has to be installed.
 
           - Windows: Research-Orchestrator-win-x64.zip
           - Mac with Apple chip (M1 or later): Research-Orchestrator-mac-arm64.zip
           - Mac with Intel chip: Research-Orchestrator-mac-x64.zip
+          - Linux (Intel or AMD): Research-Orchestrator-linux-x64.zip
 
           The first time, Windows may ask: choose More info > Run anyway. On a Mac: System Settings > Privacy & Security > Open Anyway."
         env:

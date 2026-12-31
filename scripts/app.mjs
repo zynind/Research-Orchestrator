@@ -1,5 +1,5 @@
 // Opens Research Orchestrator: installs and builds it when needed, starts it, and opens the browser.
-// Called by Open-Windows.bat and Open-Mac.command, which pass these options on:
+// Called by Open-Windows.bat, Open-Mac.command, and Open-Linux.sh, which pass these options on:
 //   --rebuild     build again, after changes to t3code/ that are not committed
 //   --dev         run straight from the code
 //   --no-browser  print the sign-in link instead
@@ -61,7 +61,9 @@ function isOurs() {
 function show(link) {
   if (option("no-browser")) console.log(`Sign-in link: ${link}`);
   else if (windows) spawn("rundll32", ["url.dll,FileProtocolHandler", link], { stdio: "ignore" });
-  else spawn("open", [link], { stdio: "ignore" });
+  else
+    spawn(process.platform === "linux" ? "xdg-open" : "open", [link], { stdio: "ignore" })
+      .on("error", () => console.log(`Open this address in your browser:\n${link}`));
 }
 
 function openBrowser() {

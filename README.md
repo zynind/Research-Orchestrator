@@ -12,8 +12,9 @@ New here? Read the [**guide**](https://zynind.github.io/Research-Orchestrator/do
    - [**Windows**](https://github.com/zynind/Research-Orchestrator/releases/latest/download/Research-Orchestrator-win-x64.zip)
    - [**Mac with an Apple chip**](https://github.com/zynind/Research-Orchestrator/releases/latest/download/Research-Orchestrator-mac-arm64.zip) (M1 or later)
    - [**Mac with an Intel chip**](https://github.com/zynind/Research-Orchestrator/releases/latest/download/Research-Orchestrator-mac-x64.zip)
+   - [**Linux**](https://github.com/zynind/Research-Orchestrator/releases/latest/download/Research-Orchestrator-linux-x64.zip) (Intel or AMD)
 2. Extract it. On Windows: right-click the zip > **Extract All**.
-3. Double-click **Open-Windows** or **Open-Mac**. The browser opens by itself.
+3. Double-click **Open-Windows** or **Open-Mac**. On Linux: right-click **Open-Linux.sh** > **Run as a Program**. The browser opens by itself.
 
 Nothing else has to be installed. The app finds Claude, Codex, and Gemini on your computer by itself. If you have none yet, its first page installs one and signs you in. Keep the window open while you use the app; close it to stop.
 
@@ -39,15 +40,15 @@ A model from another provider reviews each stage of work when one is available, 
 | `workflows/research.ts` | Coordinator: the order of stages, the agents' tasks, and the approval points |
 | `workflows/research/` | Memory, experiments, number and citation checks, and their tests |
 | `t3code/` | T3 Code with the Research page and auto route |
-| `Open-Windows.bat`, `Open-Mac.command` | Open the app |
-| `bundled/` | Node, uv, and Tectonic for Windows and Mac, so that nothing has to be installed first |
+| `Open-Windows.bat`, `Open-Mac.command`, `Open-Linux.sh` | Open the app |
+| `bundled/` | Node, uv, and Tectonic for Windows, Mac, and Linux, so that nothing has to be installed first |
 | `scripts/` | Tools for development: check, update T3 Code, make zips, start a study from the terminal |
 
 T3 Code's `.repos` folder is left out because it only holds copies of reference code.
 
 ## Open it from this repo
 
-Get the code with **Code > Download ZIP** or Git, and double-click `Open-Windows.bat` or `Open-Mac.command` in its folder. The first time it downloads what the build needs and builds the app, which takes a few minutes.
+Get the code with **Code > Download ZIP** or Git, and double-click `Open-Windows.bat` or `Open-Mac.command` in its folder, or run `./Open-Linux.sh`. The first time it downloads what the build needs and builds the app, which takes a few minutes.
 
 ```
 git clone -c core.longpaths=true https://github.com/zynind/Research-Orchestrator.git
@@ -59,7 +60,7 @@ If your Claude Code points to another service, `scripts/claude-anthropic.json` p
 
 ## Run it
 
-1. Double-click `Open-Windows.bat` or `Open-Mac.command`. The data is in `.t3-dev`, separate from your everyday T3 Code. When `t3code` has a new version, the app is built again by itself. For changes there that are not committed, add `--rebuild` in the terminal. Changes in `workflows` are picked up right away.
+1. Double-click `Open-Windows.bat` or `Open-Mac.command`, or run `./Open-Linux.sh`. The data is in `.t3-dev`, separate from your everyday T3 Code. When `t3code` has a new version, the app is built again by itself. For changes there that are not committed, add `--rebuild` in the terminal. Changes in `workflows` are picked up right away.
 2. Sign in to two or more agents in Settings. Research uses all of them: when one runs out of quota, the next one continues the same thread. The order is Claude, Codex, Gemini, after your default model; to choose your own, use Settings > Models. An account that bills per use, such as an API key, is used only if you add it there yourself. With only one agent, it reviews its own work and research waits for its quota.
 3. The web page opens by itself when the app is ready. To open it again, double-click the same file. The first page is **Research**; the usual T3 Code is under **Code** at the bottom left. Enter the research folder, then click **Start research**. On Windows you can also use the terminal: `.\scripts\research.ps1 'D:\my-study'`. The folder needs at least a research plan (`.docx`, `.pdf`, `.md`, `.txt`, or `.tex`).
 

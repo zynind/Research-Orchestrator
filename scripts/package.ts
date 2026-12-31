@@ -1,4 +1,4 @@
-// Makes ready-to-use zips in release/: node scripts/package.ts [mac-arm64] [mac-x64] [win-x64]
+// Makes ready-to-use zips in release/: node scripts/package.ts [mac-arm64] [mac-x64] [win-x64] [linux-x64]
 // Build the app first. Data, credentials, and research results are never included.
 import { spawn } from "node:child_process";
 import {
@@ -59,7 +59,7 @@ async function installExternals(into: string, { platform, arch }: (typeof TARGET
   await run(process.execPath, [await fetchPnpm(join(root, "tools")), "install", "--prod", "--ignore-scripts"], into);
 
   const modules = join(into, "node_modules");
-  const os = platform === "mac" ? "darwin" : "win32";
+  const os = { mac: "darwin", win: "win32", linux: "linux" }[platform]!;
   const keepOnly = (dir: string, name: string) => {
     if (!existsSync(join(dir, name))) throw new Error(`${dir} has no binary for ${name}.`);
     for (const entry of readdirSync(dir)) if (entry !== name) rmSync(join(dir, entry), { recursive: true });
@@ -120,15 +120,16 @@ async function pack(target: Target, latex: Promise<string>) {
     cpSync(join(root, "workflows"), join(stage, "workflows"), { recursive: true, filter: (path) => !path.endsWith(".test.ts") });
     for (const file of ["app.mjs", "update.mjs"]) cpSync(join(root, "scripts", file), join(stage, "scripts", file));
     cpSync(join(t3, "LICENSE"), join(stage, "LICENSE-T3-Code.txt"));
-    const launcher = spec.platform === "win" ? "Open-Windows.bat" : "Open-Mac.command";
+    const launcher = { mac: "Open-Mac.command", win: "Open-Windows.bat", linux: "Open-Linux.sh" }[spec.platform]!;
     cpSync(join(root, launcher), join(stage, launcher));
     cpSync(join(root, "scripts/READ-ME-FIRST.txt"), join(stage, "READ-ME-FIRST.txt"));
 
     for (const name of ["node", "uv", "tectonic"])
       unpack(join(root, "bundled", target, `${name}${spec.platform === "win" ? ".zip" : ".tar.gz"}`), tools);
-    if (spec.platform === "mac") for (const file of readdirSync(tools)) chmodSync(join(tools, file), 0o755);
-    const system = spec.platform === "win" ? "windows-x86_64" : `macos-${spec.arch === "arm64" ? "aarch64" : "x86_64"}`;
-    await run(join(root, "tools/uv"), ["python", "install", "--no-bin", "--install-dir", join(tools, "python"), `cpython-${PYTHON}-${system}-none`], work);
+    if (spec.platform !== "win") for (const file of readdirSync(tools)) chmodSync(join(tools, file), 0o755);
+    const system = { mac: "macos", win: "windows", linux: "linux" }[spec.platform];
+    const python = `cpython-${PYTHON}-${system}-${spec.arch === "arm64" ? "aarch64" : "x86_64"}-${spec.platform === "linux" ? "gnu" : "none"}`;
+    await run(join(root, "tools/uv"), ["python", "install", "--no-bin", "--install-dir", join(tools, "python"), python], work);
     await installExternals(app, spec);
     cpSync(await latex, join(tools, "latex"), { recursive: true });
 
@@ -146,10 +147,10 @@ async function pack(target: Target, latex: Promise<string>) {
 const asked = process.argv.slice(2);
 const unknown = asked.filter((name) => !(name in TARGETS));
 if (unknown.length > 0) throw new Error(`Unknown: ${unknown.join(", ")}. Choices: ${Object.keys(TARGETS).join(", ")}.`);
-if (process.platform === "win32" && asked.some((name) => name.startsWith("mac")))
-  throw new Error("Make the Mac package on a Mac or Linux: a zip made on Windows loses the files' permission to run.");
+if (process.platform === "win32" && asked.some((name) => name !== "win-x64"))
+  throw new Error("Make the packages for Mac and Linux on one of those: a zip made on Windows loses the files' permission to run.");
 if (!existsSync(join(dist, "client/index.html"))) throw new Error("Build the app first; see README.md.");
 mkdirSync(out, { recursive: true });
-const targets = (asked.length > 0 ? asked : process.platform === "win32" ? ["win-x64"] : ["mac-arm64", "win-x64"]) as Target[];
+const targets = (asked.length > 0 ? asked : process.platform === "win32" ? ["win-x64"] : Object.keys(TARGETS)) as Target[];
 const latex = latexPackages();
 await Promise.all(targets.map((target) => pack(target, latex)));

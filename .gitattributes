@@ -1,3 +1,4 @@
 *.bat text eol=crlf
 *.command text eol=lf
+Open-Linux.sh text eol=lf
 bundled/*/* binary

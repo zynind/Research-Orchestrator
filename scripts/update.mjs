@@ -49,10 +49,11 @@ async function download({ url, size, digest }, root, onPercent) {
   if (`sha256:${hash.digest("hex")}` !== digest) throw new Error("The download is damaged.");
   const [command, args] = windows
     ? [join(process.env.SystemRoot, "System32/tar.exe"), ["-xf", zip, "-C", folder]]
-    : ["/usr/bin/unzip", ["-q", zip, "-d", folder]];
+    : ["unzip", ["-q", zip, "-d", folder]];
   // Not spawnSync: the page asks for the progress meanwhile.
   await new Promise((resolve, reject) =>
-    spawn(command, args, { stdio: "ignore", windowsHide: true }).on("error", reject)
+    spawn(command, args, { stdio: "ignore", windowsHide: true })
+      .on("error", () => reject(new Error(`This computer has no ${command}. Install it, then update again.`)))
       .on("exit", (code) => (code === 0 ? resolve() : reject(new Error("The zip could not be extracted. Is the disk full?")))),
   );
   rmSync(zip);
@@ -164,6 +165,18 @@ async function swap(root) {
       if (!existsSync(join(root, "tools/python", name))) renameSync(join(pythons, name), join(root, "tools/python", name));
 }
 
+/** Closing its window stops the app, so it gets one. Each Linux desktop has its own terminal. */
+function inTerminal(script) {
+  const terminals = [
+    ["xdg-terminal-exec"], ["x-terminal-emulator", "-e"], ["gnome-terminal", "--"], ["ptyxis", "--"], ["kgx", "-e"],
+    ["konsole", "-e"], ["xfce4-terminal", "-x"], ["xterm", "-e"],
+  ];
+  const found = process.env.RESEARCH_NO_WINDOW
+    ? undefined
+    : terminals.find(([name]) => spawnSync("which", [name], { stdio: "ignore" }).status === 0);
+  return found === undefined ? [script, []] : [found[0], [...found.slice(1), script]];
+}
+
 async function apply(root, launcher) {
   const running = () => {
     try {
@@ -184,6 +197,7 @@ async function apply(root, launcher) {
   const options = { cwd: root, detached: true, stdio: "ignore" };
   const [command, args] = windows
     ? [join(process.env.SystemRoot, "System32/cmd.exe"), ["/d", "/c", "start", "Research Orchestrator", "cmd", "/d", "/c", ".\\Open-Windows.bat"]]
+    : process.platform === "linux" ? inTerminal(join(root, "Open-Linux.sh"))
     : process.env.RESEARCH_NO_WINDOW ? [join(root, "Open-Mac.command"), []] : ["/usr/bin/open", [join(root, "Open-Mac.command")]];
   spawn(command, args, options).unref();
 }
