@@ -80,11 +80,31 @@ function openCache(repository: string) {
   return { inCache, fetch };
 }
 
-function check(settings: Settings) {
+const readSettings = () => JSON.parse(readFileSync(settingsFile, "utf8")) as Settings;
+
+/** Every file by its content: of the T3 Code version t3code/ is based on, and of t3code/ as Git has it. */
+function bothSides(settings: Settings) {
   const { inCache, fetch } = openCache(settings.repository);
   const upstream = filesOf(inCache(["ls-tree", "-r", "-z", fetch(settings.commit)]));
-  const ours = filesOf(git(["ls-files", "-s", "-z", "--", "."], { env: { GIT_PREFIX: "" } }).split("\0")
-    .filter((line) => line.includes("\tt3code/")).map((line) => line.replace("\tt3code/", "\t")).join("\0"));
+  const ours = filesOf(git(["ls-files", "-s", "-z", "--", "t3code"]).replaceAll("\tt3code/", "\t"));
+  return { upstream, ours };
+}
+
+/** Whether a file of t3code/ is T3 Code's own, unchanged, so that its project has already tested it. */
+export function unchangedFromUpstream(): (file: string) => boolean {
+  const { upstream, ours } = bothSides(readSettings());
+  return (file) => ours.has(file) && ours.get(file) === upstream.get(file);
+}
+
+/** A file as the T3 Code version t3code/ is based on has it. */
+export function upstreamText(file: string): string {
+  const settings = readSettings();
+  const { inCache, fetch } = openCache(settings.repository);
+  return inCache(["show", `${fetch(settings.commit)}:${file}`]);
+}
+
+function check(settings: Settings) {
+  const { upstream, ours } = bothSides(settings);
   const stray = strayEdits(settings, upstream, ours);
   if (stray.length === 0) {
     console.log(`t3code/ is T3 Code ${settings.commit.slice(0, 8)} plus Research and ${settings.edited.length} edited files.`);
@@ -153,7 +173,7 @@ function update(settings: Settings, ref: string) {
 }
 
 if (import.meta.main) {
-  const settings = JSON.parse(readFileSync(settingsFile, "utf8")) as Settings;
+  const settings = readSettings();
   const [command, ref = "main"] = process.argv.slice(2);
   if (command === "check") check(settings);
   else if (command === "update") update(settings, ref);

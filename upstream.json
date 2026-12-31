@@ -2,7 +2,23 @@
   "repository": "https://github.com/pingdotgg/t3code.git",
   "commit": "dfe89c615c86f3acd2d8efa20fc1db98de7c43b0",
   "dropped": [
-    ".repos/"
+    ".repos/",
+    "AGENTS.md",
+    "CLAUDE.md",
+    ".cursor/",
+    ".macroscope/",
+    ".coderabbit.config.ts",
+    ".agents/skills/contribution-triage/",
+    ".agents/skills/launch-video/",
+    ".agents/skills/record-feature-clip/",
+    ".agents/skills/test-t3-app/",
+    "docs/internals/02_effect-services.md",
+    "docs/internals/10_web-ui.md",
+    "docs/internals/14_i18n.md",
+    "docs/internals/15_testing.md",
+    "docs/internals/17_scripts.md",
+    "docs/internals/18_client-parity.md",
+    "docs/internals/adding-a-provider.md"
   ],
   "generated": [
     "apps/web/src/i18n/translations/",
