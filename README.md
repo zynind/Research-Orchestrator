@@ -4,7 +4,7 @@ Automated research from a research plan to a paper in PDF, built on [T3 Code](ht
 
 The agents use their official CLIs (Claude Code, Codex, Antigravity) with your subscriptions, at no API cost.
 
-New here? Read the [**guide**](https://zynind.github.io/Research-Orchestrator/docs/): install, start a study, follow it, and solve problems.
+New here? Read the [**docs**](https://zynind.github.io/Research-Orchestrator/docs/): install, start a study, follow it, and solve problems.
 
 ## Download and open
 
@@ -16,7 +16,7 @@ New here? Read the [**guide**](https://zynind.github.io/Research-Orchestrator/do
 2. Extract it. On Windows: right-click the zip > **Extract All**.
 3. Double-click **Open-Windows** or **Open-Mac**. On Linux: right-click **Open-Linux.sh** > **Run as a Program**. The browser opens by itself.
 
-Nothing else has to be installed. The app finds Claude, Codex, and Gemini on your computer by itself. If you have none yet, its first page installs one and signs you in. Keep the window open while you use the app; close it to stop.
+Nothing else has to be installed. The app finds Claude, Codex, and Gemini on your computer by itself. If you have none yet, its first page installs one and signs you in. Keep the window open while you use the app; close it to stop. When there is a new version, the app says so and installs it with one click.
 
 If your computer blocks it the first time, because the zip is not signed:
 
@@ -68,11 +68,12 @@ You are asked to approve at three points: the design, after the pilot, and the p
 
 ## The Research page
 
-- **Chat**: each agent's conversation, like a T3 Code chat. The view follows the agent that is working. Write a message at any time; the agent records requests that concern later stages in `.research/instructions.md`.
+- **Chat**: the row at the top says whether the study is at work, waits for you, or is finished. The list on the left shows the agents by stage, with the reviewers under the agent whose work they check. The view follows the agent that is working. For a question about the whole study, use **Ask about this study**: its agent reads the study's files, and starts with your first question. You can also write to any agent at any time; the agent records requests that concern later stages in `.research/instructions.md`.
 - **Progress**: a table of time, agent, and activity, including usage limits and who took over. The details of every step are below it.
 - **Experiments**: status, duration, and results. Open a row for all its numbers and the end of its log.
 - **Paper** and **Documents**: the paper's PDF, and the shared memory, plan evaluation, design, ideas tried, literature, and final analysis.
 - An approval card has buttons that open the documents it is about. The app tells you when a study needs a decision, pauses, or finishes. For sound and desktop notifications, use Settings > Preferences.
+- Drag a study in the list to move it. Among the pinned ones, it is pinned too.
 - Right-click a research, or use the three-dot button beside its title: pin, snooze, settle, rename, automatic title, open folder, copy path, research again, cancel, and remove from the list. Removing it from the list does not delete the research folder.
 
 In Research mode, Settings shows only what research uses: agents, models, tools, and preferences. All other settings are in Code mode.
@@ -125,7 +126,7 @@ git tag 2027-01-01
 git push origin 2027-01-01
 ```
 
-The tag is the date; a second release that day ends in `.2`. GitHub then builds the three zips, opens each on a clean computer, and publishes them when that works. To make a zip here: `node scripts/package.ts`; it lands in `release/`. Never share this folder itself: `.t3-dev` holds your credentials. The zips keep their data in `~/.research-orchestrator`.
+The tag is the date; a second release that day ends in `.2`. GitHub then builds the zips, opens each on a clean computer, and publishes them when that works. A newer tag stops a release that is not published yet. To make a zip here: `node scripts/package.ts`; it lands in `release/`. Never share this folder itself: `.t3-dev` holds your credentials. The zips keep their data in `~/.research-orchestrator`.
 
 ## Update T3 Code
 
