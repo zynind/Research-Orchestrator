@@ -1,99 +1,180 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
-import { ArrowUpCircleIcon, DownloadIcon } from "lucide-react";
+import { ArrowUpCircleIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { toastManager } from "../ui/toast";
-import { isNewerRelease } from "./research.logic";
+import { isNewerRelease, workAtHand } from "./research.logic";
+import { useResearchEnvironmentId, useResearchRuns } from "./useResearchRuns";
 
-const REPOSITORY = "zynind/Research-Orchestrator";
 const CHECK_MS = 60 * 60_000;
 
-/** What scripts/package.ts writes into a zip. The app run from the repo has no such file. */
-const Installed = Schema.Struct({ version: Schema.String, target: Schema.String });
-const Release = Schema.Struct({ tag_name: Schema.String });
+/** Where scripts/update.mjs answers. The app run from the repo has no such file. */
+const Launcher = Schema.Struct({ url: Schema.String, token: Schema.String });
+const Update = Schema.Struct({
+  version: Schema.String,
+  latest: Schema.NullOr(Schema.String),
+  /** The zip of the latest version, for a person who has to install it by hand. */
+  url: Schema.NullOr(Schema.String),
+  step: Schema.Literals(["idle", "downloading", "ready", "restarting", "failed"]),
+  percent: Schema.optional(Schema.Number),
+});
+type Update = typeof Update.Type;
+const decodeLauncher = Schema.decodeUnknownSync(Launcher);
+const decodeUpdate = Schema.decodeUnknownSync(Update);
 
-async function read<A>(url: string, schema: Schema.Codec<A, A>): Promise<A | null> {
+async function ask(method: "GET" | "POST", path: string): Promise<Update | null> {
   try {
-    const response = await fetch(url, { cache: "no-cache" });
-    return response.ok ? Schema.decodeUnknownSync(schema)(await response.json()) : null;
+    const place = await fetch("/research-update.json", { cache: "no-store" });
+    const { url, token } = decodeLauncher(await place.json());
+    const response = await fetch(`${url}${path}`, {
+      method,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    return response.ok ? decodeUpdate(await response.json()) : null;
   } catch {
-    // Offline, or not from a zip.
+    // Not from a zip, or the app is being swapped.
     return null;
   }
 }
 
-/** The release that is newer than this zip, or null. */
-function useNewRelease() {
-  const [found, setFound] = useState<{ version: string; url: string } | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks GitHub for the newest release, which nothing pushes
+function useUpdate() {
+  const [update, setUpdate] = useState<Update | null>(null);
+  const busy = update?.step === "downloading" || update?.step === "restarting";
+  const restartingTo = update?.step === "restarting" ? update.latest : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the launcher, which cannot push, how far the update is
   useEffect(() => {
     let left = false;
     const check = async () => {
-      const installed = await read("/research-version.json", Installed);
-      if (installed === null) return;
-      const latest = await read(
-        `https://api.github.com/repos/${REPOSITORY}/releases/latest`,
-        Release,
-      );
-      if (left || latest === null || !isNewerRelease(latest.tag_name, installed.version)) return;
-      setFound({
-        version: latest.tag_name,
-        url: `https://github.com/${REPOSITORY}/releases/download/${latest.tag_name}/Research-Orchestrator-${installed.target}.zip`,
-      });
+      const next = await ask("GET", "/");
+      if (left || next === null) return;
+      // The app that answers now is the one that was opened again, so this page is of the old one.
+      if (restartingTo !== null && next.step !== "restarting") window.location.reload();
+      else setUpdate(next);
     };
-    void check();
-    const timer = setInterval(() => void check(), CHECK_MS);
+    if (!busy) void check();
+    const timer = setInterval(() => void check(), busy ? 1_000 : CHECK_MS);
     return () => {
       left = true;
       clearInterval(timer);
     };
-  }, []);
-  return found;
+  }, [busy, restartingTo]);
+  const send = async (path: "/download" | "/restart") => {
+    const next = await ask("POST", path);
+    if (next !== null) setUpdate(next);
+  };
+  return { update, send };
 }
 
-/** Tells the person once about each new version, and keeps a button for it in the sidebar. */
+/** Tells the person once about each new version, and installs it from a button in the sidebar. */
 export function ResearchUpdate() {
+  const { update, send } = useUpdate();
+  const environmentId = useResearchEnvironmentId();
+  return update === null || update.latest === null ? null : isNewerRelease(
+      update.latest,
+      update.version,
+    ) ? (
+    <UpdateButton environmentId={environmentId} update={update} send={send} />
+  ) : null;
+}
+
+function UpdateButton({
+  environmentId,
+  update,
+  send,
+}: {
+  readonly environmentId: EnvironmentId | null;
+  readonly update: Update;
+  readonly send: (path: "/download" | "/restart") => Promise<void>;
+}) {
   const gt = useGT();
-  const release = useNewRelease();
   const [told, setTold] = useLocalStorage("research:update-told", "", Schema.String);
-  const version = release?.version ?? "";
+  const [open, setOpen] = useState(false);
+  const { nodes } = useResearchRuns(environmentId);
+  // It holds files of the app, which then cannot be replaced.
+  const experiment = nodes.some(({ run }) => workAtHand(run, [], false) !== null);
+  const version = update.latest ?? "";
+  const percent = update.percent ?? 0;
   const title = gt`Version ${{ version }} is available`;
-  const steps = gt`Extract the zip, close this app, and open the new one. Your research and settings stay.`;
-  const download = gt`Download`;
+  const stays = gt`Your research and settings stay. Research under way goes on after the restart.`;
+  const label = {
+    idle: gt`Update available`,
+    failed: gt`Update available`,
+    downloading: gt`Downloading ${{ percent }}%`,
+    ready: gt`Restart to update`,
+    restarting: gt`Restarting…`,
+  }[update.step];
+  const show = gt`Update`;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- shows a notification when the check finds a version
   useEffect(() => {
-    if (release === null || told === release.version) return;
-    setTold(release.version);
-    toastManager.add({
+    if (told === version) return;
+    setTold(version);
+    const toast: ReturnType<typeof toastManager.add> = toastManager.add({
       type: "info",
       title,
-      description: steps,
       timeout: 0,
       data: { hideCopyButton: true },
-      actionProps: { children: download, onClick: () => window.open(release.url, "_self") },
+      actionProps: {
+        children: show,
+        onClick: () => {
+          toastManager.close(toast);
+          setOpen(true);
+        },
+      },
     });
-  }, [release, told, setTold, title, steps, download]);
-  if (release === null) return null;
+  }, [told, version, setTold, title, show]);
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={<Button size="sm" variant="outline" className="mx-(--sidebar-row-content-inset)" />}
       >
         <ArrowUpCircleIcon />
-        <T>Update available</T>
+        <span className="tabular-nums">{label}</span>
       </PopoverTrigger>
       <PopoverPopup side="top" align="start" className="w-72">
         <div className="space-y-3">
           <PopoverTitle>{title}</PopoverTitle>
-          <p className="text-sm text-muted-foreground">{steps}</p>
-          <Button size="sm" render={<a href={release.url} />}>
-            <DownloadIcon />
-            {download}
-          </Button>
+          {update.step === "failed" ? (
+            <p role="alert" className="text-sm text-destructive-foreground">
+              <T>The update did not work. Try again, or install the zip yourself.</T>
+            </p>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              {update.step === "ready" && experiment ? (
+                <T>You can restart when the running experiment has ended.</T>
+              ) : (
+                stays
+              )}
+            </p>
+          )}
+          <div className="flex gap-2">
+            {update.step === "ready" || update.step === "restarting" ? (
+              <Button
+                size="sm"
+                disabled={experiment || update.step === "restarting"}
+                onClick={() => void send("/restart")}
+              >
+                {label}
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                disabled={update.step === "downloading"}
+                onClick={() => void send("/download")}
+              >
+                {update.step === "downloading" ? label : show}
+              </Button>
+            )}
+            {update.step === "failed" && update.url !== null ? (
+              <Button size="sm" variant="outline" render={<a href={update.url} />}>
+                <T>Download zip</T>
+              </Button>
+            ) : null}
+          </div>
         </div>
       </PopoverPopup>
     </Popover>

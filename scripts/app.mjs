@@ -48,6 +48,22 @@ const answers = async () => {
   }
 };
 
+/** Whether the app that answers uses our data. Another copy, such as a zip beside the repo, does not know our links. */
+function isOurs() {
+  try {
+    const { pid, port: used } = JSON.parse(readFileSync(join(data, "userdata/server-runtime.json"), "utf8"));
+    return String(used) === port && process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+}
+
+function show(link) {
+  if (option("no-browser")) console.log(`Sign-in link: ${link}`);
+  else if (windows) spawn("rundll32", ["url.dll,FileProtocolHandler", link], { stdio: "ignore" });
+  else spawn("open", [link], { stdio: "ignore" });
+}
+
 function openBrowser() {
   const made = spawnSync(
     process.execPath,
@@ -56,9 +72,7 @@ function openBrowser() {
   );
   const link = `${made.stdout}${made.stderr}`.match(/http:\/\/127\.0\.0\.1:\d+\/pair\S*/)?.[0];
   if (!link) throw new Error(`Could not create the sign-in link.\n${made.stdout}${made.stderr}`);
-  if (option("no-browser")) console.log(`Sign-in link: ${link}`);
-  else if (windows) spawn("rundll32", ["url.dll,FileProtocolHandler", link], { stdio: "ignore" });
-  else spawn("open", [link], { stdio: "ignore" });
+  show(link);
 }
 
 /** Runs a step in t3code/ and stops when it fails. */
@@ -94,15 +108,17 @@ async function build() {
   writeFileSync(stamp, version);
 }
 
-if (await answers()) {
+if (option("build-only")) {
+  await build();
+} else if (await answers()) {
   console.log("The app is already running. Opening the browser...");
-  openBrowser();
+  if (isOurs()) openBrowser();
+  else show(url);
 } else if (option("dev")) {
   if (!existsSync(join(root, "t3code/node_modules"))) await install();
   step("Running from the code", process.execPath, ["scripts/dev-runner.ts", "dev", "--browser", "--home-dir", data]);
 } else {
   if (!packaged) await build();
-  if (option("build-only")) process.exit(0);
   const agents = { claude: "Claude Code", codex: "Codex", agy: "Antigravity" };
   const found = Object.keys(agents).filter(
     (name) => spawnSync(windows ? "where" : "which", [name], { env, stdio: "ignore" }).status === 0,
@@ -123,17 +139,34 @@ if (await answers()) {
     mkdirSync(dirname(settings), { recursive: true });
     writeFileSync(settings, JSON.stringify({ providerInstances: { antigravity: { driver: "antigravity", enabled: true } } }));
   }
+  const updates = packaged && existsSync(join(root, "version.json")) ? await import("./update.mjs") : null;
+  const reopened = updates?.afterUpdate(root) ?? false;
   console.log("Starting the app. Keep this window open; close it to stop.\n");
   const child = spawn(
     process.execPath,
     [server, "serve", homedir(), "--host", "127.0.0.1", "--port", port, "--base-dir", data],
     { env, stdio: "inherit" },
   );
-  child.on("exit", (code) => process.exit(code ?? 0));
+  let closing = false;
+  child.on("exit", (code) => closing || process.exit(code ?? 0));
+  const close = () =>
+    new Promise((resolve) => {
+      closing = true;
+      child.on("exit", resolve);
+      // Windows leaves the programs of a stopped program running, and they hold files of the app.
+      if (windows) spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+      else child.kill("SIGTERM");
+    });
+  await updates
+    ?.serveUpdates({
+      root, close, file: join(root, "app/dist/client/research-update.json"),
+      origins: [url, url.replace("127.0.0.1", "localhost")],
+    })
+    .catch((error) => console.log(`Updates are not available: ${error.message}`));
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => child.kill("SIGTERM"));
   for (let waited = 0; waited < 90 && !(await answers()); waited++) await sleep(1_000);
   try {
-    openBrowser();
+    if (!reopened) openBrowser();
   } catch (error) {
     console.error(error.message);
   }

@@ -115,11 +115,10 @@ async function pack(target: Target, latex: Promise<string>) {
     mkdirSync(app, { recursive: true });
     mkdirSync(tools);
     cpSync(dist, join(app, "dist"), { recursive: true, filter: (path) => !path.endsWith(".map") });
-    // The app compares it with the newest release.
-    if (process.env.RELEASE)
-      writeFileSync(join(app, "dist/client/research-version.json"), JSON.stringify({ version: process.env.RELEASE, target }));
+    // update.mjs compares it with the newest release.
+    if (process.env.RELEASE) writeFileSync(join(stage, "version.json"), JSON.stringify({ version: process.env.RELEASE, target }));
     cpSync(join(root, "workflows"), join(stage, "workflows"), { recursive: true, filter: (path) => !path.endsWith(".test.ts") });
-    cpSync(join(root, "scripts/app.mjs"), join(stage, "scripts/app.mjs"));
+    for (const file of ["app.mjs", "update.mjs"]) cpSync(join(root, "scripts", file), join(stage, "scripts", file));
     cpSync(join(t3, "LICENSE"), join(stage, "LICENSE-T3-Code.txt"));
     const launcher = spec.platform === "win" ? "Open-Windows.bat" : "Open-Mac.command";
     cpSync(join(root, launcher), join(stage, launcher));

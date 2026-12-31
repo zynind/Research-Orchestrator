@@ -3,7 +3,9 @@
 // Needs `playwright` in the working folder. --new-user: no agent is on the computer, so the app must offer them.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -34,17 +36,44 @@ run(tool("tectonic"), ["--only-cached", "a.tex"], { TECTONIC_CACHE_DIR: join(app
 console.log(run(tool("uv"), ["run", "--offline", "--no-project", "--python-preference", "only-managed", "python", "-c", "import sys; print('Python', sys.version)"],
   { UV_PYTHON_INSTALL_DIR: join(app, "tools/python") }).trim());
 
+const own = join(app, "version.json");
+let released;
+let releases;
+if (existsSync(own)) {
+  const { version, target } = JSON.parse(readFileSync(own, "utf8"));
+  released = version;
+  writeFileSync(own, JSON.stringify({ version: "2000-01-01", target }));
+  writeFileSync(join(app, "my-notes.txt"), "mine");
+  const digest = `sha256:${createHash("sha256").update(readFileSync(zip)).digest("hex")}`;
+  const { size } = statSync(zip);
+  releases = createServer((request, response) => {
+    if (request.url === "/zip") return createReadStream(zip).pipe(response);
+    const name = `Research-Orchestrator-${target}.zip`;
+    response.end(JSON.stringify({ tag_name: version, assets: [{ name, size, digest, browser_download_url: `http://127.0.0.1:${releases.address().port}/zip` }] }));
+  });
+  await new Promise((done) => releases.listen(0, "127.0.0.1", done));
+}
+
 let log = "";
 const env = {
   ...process.env, RESEARCH_PORT: "5797", RESEARCH_DATA: join(work, "data"),
+  ...(releases ? { RESEARCH_RELEASE_URL: `http://127.0.0.1:${releases.address().port}/latest`, RESEARCH_NO_WINDOW: "1" } : {}),
   PATH: windows ? [system32, process.env.SystemRoot, join(system32, "WindowsPowerShell/v1.0")].join(";") : "/usr/bin:/bin:/usr/sbin:/sbin",
 };
 const child = windows
   ? spawn(join(system32, "cmd.exe"), ["/d", "/c", join(app, "Open-Windows.bat"), "--no-browser"], { env: { ...env, Path: env.PATH }, cwd: work })
   : spawn(join(app, "Open-Mac.command"), ["--no-browser"], { env, cwd: work, detached: true });
 for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => (log += data));
-const stop = () =>
-  windows ? spawnSync(join(system32, "taskkill.exe"), ["/pid", String(child.pid), "/T", "/F"]) : process.kill(-child.pid, "SIGTERM");
+// An update opens the app again as another process, so the port tells which one it is.
+const stop = () => {
+  const found = windows
+    ? spawnSync("powershell", ["-NoProfile", "-Command", "(Get-NetTCPConnection -State Listen -LocalPort 5797).OwningProcess"], { encoding: "utf8" })
+    : spawnSync("lsof", ["-ti", "tcp:5797", "-sTCP:LISTEN"], { encoding: "utf8" });
+  for (const pid of found.stdout.match(/\d+/g) ?? []) {
+    if (windows) spawnSync(join(system32, "taskkill.exe"), ["/pid", pid, "/T", "/F"]);
+    else process.kill(Number(pid), "SIGTERM");
+  }
+};
 
 try {
   const started = Date.now();
@@ -54,11 +83,6 @@ try {
     await sleep(500);
   }
   console.log(`Opened after ${Math.round((Date.now() - started) / 1000)} seconds.`);
-  // A released zip knows its version, or the app never tells that there is a newer one.
-  if (process.env.GITHUB_REF_TYPE === "tag") {
-    const own = await (await fetch(new URL("/research-version.json", link))).json();
-    assert.equal(own.version, process.env.GITHUB_REF_NAME);
-  }
   const { chromium } = createRequire(join(process.cwd(), "x.js"))("playwright");
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
@@ -83,6 +107,24 @@ try {
   } else {
     await page.getByRole("heading", { name: /New research|Welcome/ }).waitFor({ timeout: 60_000 });
     await page.screenshot({ path: join(shots, "1.png") });
+  }
+  if (existsSync(own)) {
+    // The zip under test plays the newest release of an app that says it is an old one.
+    // The notification opens what the button in the sidebar opens.
+    await page.getByRole("region", { name: "Notifications" }).getByRole("button", { name: "Update" }).click();
+    const popup = page.getByRole("dialog").filter({ hasText: "settings stay" });
+    await popup.waitFor();
+    await page.screenshot({ path: join(shots, "4-update.png") });
+    await popup.getByRole("button", { name: "Update", exact: true }).click();
+    await popup.getByRole("button", { name: "Restart to update" }).click({ timeout: 180_000 });
+    const reloaded = page.waitForEvent("load", { timeout: 180_000 });
+    const from = Date.now();
+    await reloaded;
+    await page.getByRole("heading", { name: /New research|Welcome/ }).waitFor({ timeout: 60_000 });
+    assert.equal(JSON.parse(readFileSync(own, "utf8")).version, released, "The new version is in place");
+    assert.equal(readFileSync(join(app, "my-notes.txt"), "utf8"), "mine", "A person's own file stays");
+    await page.screenshot({ path: join(shots, "5-updated.png") });
+    console.log(`Updated and open again after ${Math.round((Date.now() - from) / 1000)} seconds.`);
   }
   assert.deepEqual(errors, []);
   await browser.close();

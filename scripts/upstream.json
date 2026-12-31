@@ -60,6 +60,7 @@
     "apps/web/src/components/settings/useAvailableSettingsSearchItems.ts",
     "apps/web/src/components/sidebar/SidebarChrome.tsx",
     "apps/web/src/components/sidebar/mainAppLocation.ts",
+    "apps/web/src/components/ui/standalone-page.tsx",
     "apps/web/src/components/workflows/WorkflowRunFeed.tsx",
     "apps/web/src/lib/bootError.ts",
     "apps/web/src/routes/_chat.tsx",
