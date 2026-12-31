@@ -68,10 +68,10 @@ You are asked to approve at three points: the design, after the pilot, and the p
 
 ## The Research page
 
-- **Chat**: the row at the top says whether the study is at work, waits for you, or is finished. The list on the left shows the agents by stage, with the reviewers under the agent whose work they check. The view follows the agent that is working. For a question about the whole study, use **Ask about this study**: its agent reads the study's files, and starts with your first question. You can also write to any agent at any time; the agent records requests that concern later stages in `.research/instructions.md`.
-- **Progress**: a table of time, agent, and activity, including usage limits and who took over. The details of every step are below it.
+- **Chat**: the row at the top says whether the study is at work, waits for you, or is finished. The list on the left shows the agents by stage, with the reviewers under the agent whose work they check. The view follows the agent that is working. **Orchestrator** is your one contact for the whole study. It answers questions and does what you ask: change the paper, run another experiment, give work to the other agents, answer an approval, or resume the study. Each chat with it is kept, with the model you pick. What it has done shows under the agent of that stage, and in Progress. You can also write to any agent at any time; the agent records requests that concern later stages in `.research/instructions.md`.
+- **Progress**: a table of time, agent, and activity by stage, with what you and the Orchestrator added later, including usage limits and who took over. The details of every step are below it.
 - **Experiments**: status, duration, and results. Open a row for all its numbers and the end of its log.
-- **Paper** and **Documents**: the paper's PDF, and the shared memory, plan evaluation, design, ideas tried, literature, and final analysis.
+- **Paper** and **Documents**: the paper's PDF, which is shown anew when an agent builds it again, and the shared memory, plan evaluation, design, ideas tried, literature, and final analysis.
 - An approval card has buttons that open the documents it is about. The app tells you when a study needs a decision, pauses, or finishes. For sound and desktop notifications, turn on **Notify me when needed** in the form, or use Settings > Preferences.
 - Drag a study in the list to move it. Among the pinned ones, it is pinned too.
 - Right-click a research, or use the three-dot button beside its title: pin, snooze, settle, rename, automatic title, open folder, copy path, research again, cancel, and remove from the list. Removing it from the list does not delete the research folder.
@@ -90,6 +90,7 @@ Cancelling a research also stops its running experiments.
 | --- | --- |
 | `.research/STATE.md` | Shared memory: what is done, decisions, next steps |
 | `.research/instructions.md` | Your requests to the agents |
+| `.research/tasks.json` | What the Orchestrator added |
 | `.research/assessment.md` | Evaluation of your plan |
 | `.research/plan.md` | Experiment design |
 | `.research/runs/<id>/` | Log, `metrics.json`, and predictions of each experiment |

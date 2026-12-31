@@ -5,7 +5,7 @@
 //   --no-browser  print the sign-in link instead
 //   --build-only  stop after the build
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -141,6 +141,13 @@ if (option("build-only")) {
     mkdirSync(dirname(settings), { recursive: true });
     writeFileSync(settings, JSON.stringify({ providerInstances: { antigravity: { driver: "antigravity", enabled: true } } }));
   }
+  // tools/ comes first on the agents' PATH.
+  const control = join(root, "tools/research-app");
+  const quoted = `'${data.replaceAll("'", `'\\''`)}'`;
+  // Some agents use Git Bash on Windows, which does not run a .cmd by its bare name.
+  writeFileSync(control, `#!/bin/sh\nhere=$(dirname "$0")\nexec "$here/${windows ? "node.exe" : "node"}" "$here/../scripts/control.mjs" ${quoted} "$@"\n`);
+  if (windows) writeFileSync(`${control}.cmd`, `@"%~dp0node.exe" "%~dp0..\\scripts\\control.mjs" "${data}" %*\r\n`);
+  chmodSync(control, 0o755);
   const updates = packaged && existsSync(join(root, "version.json")) ? await import("./update.mjs") : null;
   const reopened = updates?.afterUpdate(root) ?? false;
   console.log("Starting the app. Keep this window open; close it to stop.\n");

@@ -80,10 +80,13 @@ export async function serveUpdates({ root, file, origins, close }) {
   const failure = join(staging(root), "failed.txt");
   let state = existsSync(failure) ? { step: "failed", error: readFileSync(failure, "utf8") } : { step: "idle" };
   let latest = null;
+  let asked = 0;
   const actions = {
     "GET /": async () => {
-      // A person who keeps the app open for days hears of a new version too. The page asks hourly.
-      if (state.step === "idle" || state.step === "failed") latest = await newest(target).catch(() => latest);
+      // A person who keeps the app open for days hears of a new version too. GitHub answers 60 questions an hour, so many pages share one answer.
+      if ((state.step !== "idle" && state.step !== "failed") || Date.now() - asked < 120_000) return;
+      asked = Date.now();
+      latest = await newest(target).catch(() => latest);
     },
     "POST /download": async () => {
       if (latest === null || state.step === "downloading" || state.step === "ready") return;

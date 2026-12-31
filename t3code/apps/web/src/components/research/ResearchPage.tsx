@@ -32,6 +32,7 @@ import { researchExperiments, researchFolder, researchStages } from "./research.
 import { RenameInput } from "./RenameInput";
 import { useResearchActions } from "./useResearchActions";
 import { useStageLabels } from "./useStageLabels";
+import { useStudyTasks } from "./useStudyTasks";
 import { useResearchEnvironmentId, useResearchRuns } from "./useResearchRuns";
 
 const BrowserDocumentFrame = lazy(() =>
@@ -194,6 +195,7 @@ function ResearchRun({
   const turns = detail.data?.turns ?? [];
   const folder = researchFolder(detail.data?.run ?? node.run, steps);
   const tab: Tab = search.tab ?? "chat";
+  const tasks = useStudyTasks(environmentId, runId, folder);
   // Another model takes over within a step, which changes the thread and not the run.
   const working = steps.findLast(
     ({ kind, status, environmentId: elsewhere }) =>
@@ -211,6 +213,11 @@ function ResearchRun({
     readTurn.current = turn;
     refresh();
   }, [turn, refresh]);
+  // What a person asks of an agent after the study does not change the run.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the run again when its progress is opened
+  useEffect(() => {
+    if (tab === "progress") refresh();
+  }, [tab, refresh]);
   const show = (next: Tab) => go({ run: runId, ...(next === "chat" ? {} : { tab: next }) });
 
   return (
@@ -248,6 +255,7 @@ function ResearchRun({
           node={node}
           steps={steps}
           turns={turns}
+          tasks={tasks}
           folder={folder}
           pinned={search.thread ?? null}
           onPin={(thread) => go({ run: runId, ...(thread === null ? {} : { thread }) })}
@@ -279,6 +287,7 @@ function ResearchRun({
                 environmentId={environmentId}
                 steps={steps}
                 turns={turns}
+                tasks={tasks}
                 loading={detail.data === null && detail.error === null}
                 onOpenThread={(thread) => go({ run: runId, thread })}
               />
@@ -367,6 +376,23 @@ function Stages({
   );
 }
 
+const PAPER_CHECK_MS = 4_000;
+
+/** Tells one version of a served file from another, without downloading it. */
+async function fileVersion(url: string): Promise<string | null> {
+  try {
+    const response = await fetch(url, { cache: "no-store" });
+    await response.body?.cancel();
+    const { headers } = response;
+    return response.ok
+      ? [headers.get("etag"), headers.get("last-modified"), headers.get("content-length")].join()
+      : null;
+  } catch {
+    // A build writes the file just now, or the app is being restarted.
+    return null;
+  }
+}
+
 function Paper({
   environmentId,
   folder,
@@ -377,11 +403,34 @@ function Paper({
   readonly revision: string;
 }) {
   const gt = useGT();
+  // Any agent can build the paper again, also after the study. A new version gets a new address.
+  const [version, setVersion] = useState(() => `opened ${Date.now()}`);
+  const current = `${revision}/${version}`;
   const asset = useAssetUrlState(
     environmentId,
     folder === null ? null : { _tag: "draft-workspace-file", cwd: folder, path: "paper/main.pdf" },
-    revision,
+    current,
   );
+  const url = asset._tag === "Success" ? asset.url : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls the PDF that is shown, as the server does not tell when a file changes
+  useEffect(() => {
+    if (url === null) return;
+    let shown: string | null = null;
+    let left = false;
+    const look = async () => {
+      if (document.visibilityState !== "visible") return;
+      const found = await fileVersion(url);
+      if (left || found === null) return;
+      if (shown !== null && shown !== found) setVersion(found);
+      shown ??= found;
+    };
+    void look();
+    const timer = setInterval(() => void look(), PAPER_CHECK_MS);
+    return () => {
+      left = true;
+      clearInterval(timer);
+    };
+  }, [url]);
   if (asset._tag === "Success") {
     return (
       <Suspense fallback={<Note>{gt`Loading the paper…`}</Note>}>
@@ -390,7 +439,7 @@ function Paper({
           src={asset.url}
           title={gt`Paper`}
           documentId={`research:${folder}`}
-          documentKey={`research:${folder}:${revision}`}
+          documentKey={`research:${folder}:${current}`}
         />
       </Suspense>
     );

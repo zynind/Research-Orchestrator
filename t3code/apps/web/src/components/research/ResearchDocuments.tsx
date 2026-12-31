@@ -2,7 +2,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { WorkflowQuestion, WorkflowStep } from "@t3tools/contracts/workflow";
 import { T, useGT } from "gt-react";
 import { FileTextIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { projectEnvironment } from "../../state/projects";
 import { useEnvironmentQuery } from "../../state/query";
@@ -51,6 +51,9 @@ function DocumentText({
           },
         }),
   );
+  const { refresh } = file;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the document again each time it is opened, as the server does not tell when a file changes
+  useEffect(() => refresh(), [refresh]);
   if (file.data === null || file.data.exists === false) {
     return (
       <p role="status" className="text-sm text-muted-foreground">

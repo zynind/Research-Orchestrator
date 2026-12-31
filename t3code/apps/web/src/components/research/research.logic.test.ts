@@ -5,8 +5,8 @@ import {
   agentToFollow,
   agentWork,
   arrangeRuns,
-  askAboutStudy,
   browsePath,
+  chatsOf,
   dropRun,
   experimentInText,
   experimentName,
@@ -15,6 +15,7 @@ import {
   isNewerRelease,
   isUnread,
   modelLabel,
+  orchestrate,
   paperTitle,
   metricNumbers,
   readableName,
@@ -28,8 +29,10 @@ import {
   researchTeams,
   stageOfStep,
   stagesReached,
+  studyTasks,
   studyTitle,
   withInstruction,
+  withTasks,
   workAtHand,
 } from "./research.logic";
 
@@ -226,10 +229,42 @@ describe("researchTeams", () => {
     ]);
   });
 
-  it("asks with the question first", () => {
-    expect(askAboutStudy(" Is it done? ", "D:/study")).toMatch(
-      /^Is it done\?\n\n---\n.*D:\/study/s,
+  it("tells the Orchestrator what the person wants first", () => {
+    const study = { folder: "D:/study", runId: "run-1", threadId: "me" };
+    expect(orchestrate(" Is it done? ", study)).toMatch(
+      /^Is it done\?\n\n---\n.*D:\/study.*run-1.*me/s,
     );
+  });
+
+  it("reads the tasks of the Orchestrator and leaves out what is not one", () => {
+    const task = {
+      id: "task-1",
+      stage: "literature",
+      title: "Add a paper",
+      by: "agent",
+      threadId: "t",
+    };
+    const file = [{ ...task, startedAt: "2026-01-01", endedAt: null }, { ...task, stage: "x" }, 1];
+    expect(studyTasks(JSON.stringify(file))).toEqual([
+      {
+        id: "task-1",
+        lead: "literature",
+        stage: "paper",
+        title: "Add a paper",
+        by: "agent",
+        threadId: "t",
+        startedAt: "2026-01-01",
+        endedAt: null,
+        failed: false,
+      },
+    ]);
+    expect(studyTasks("{")).toEqual([]);
+  });
+
+  it("keeps the chat from before there could be several", () => {
+    expect(chatsOf(undefined)).toEqual([]);
+    expect(chatsOf({ askThread: "old" })).toEqual(["old"]);
+    expect(chatsOf({ askThread: "old", chats: ["b", "a"] })).toEqual(["b", "a"]);
   });
 });
 
@@ -478,6 +513,42 @@ describe("researchActivity", () => {
       ["design/fix/1", "agent", false],
       ["design/review/2", "agent", false],
       ["design/review/2", "tookOver", true],
+    ]);
+  });
+
+  it("tells what the person asked after the study, and what the Orchestrator had done", () => {
+    const turn = (from: number, to: number) => ({
+      threadId: "writer",
+      instanceId: "claude",
+      model: "m",
+      startedAt: at(from),
+      endedAt: at(to),
+      limited: false,
+      tookOver: false,
+      resumesAt: null,
+    });
+    const steps = [entry("paper", 0, 10, { kind: "agent", threadId: "writer" })];
+    const rows = researchActivity(steps, [turn(0, 10), turn(21, 24), turn(30, 31)]);
+    expect(rows.map(({ work, stage }) => [work.type, stage])).toEqual([
+      ["agent", "paper"],
+      ["asked", "paper"],
+      ["asked", "paper"],
+    ]);
+    const task = {
+      id: "task-1",
+      lead: "paper",
+      stage: "paper" as const,
+      title: "Fix the writing",
+      threadId: "writer",
+      by: "agent" as const,
+      startedAt: at(20),
+      endedAt: at(25),
+      failed: false,
+    };
+    expect(withTasks(rows, [task]).map(({ work }) => work.type)).toEqual([
+      "agent",
+      "task",
+      "asked",
     ]);
   });
 

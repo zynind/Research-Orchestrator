@@ -342,18 +342,86 @@ export function researchTeams(
   );
 }
 
-/** The first message to the agent that answers questions about a study: the question comes first. */
-export const askAboutStudy = (question: string, folder: string) => `${question.trim()}
+/** The chats with a study's Orchestrator, newest first. */
+export const chatsOf = (entry: WorkflowRunEntry | undefined): ReadonlyArray<string> =>
+  entry?.chats ?? (entry?.askThread === undefined ? [] : [entry.askThread]);
+
+/** A piece of work the Orchestrator added to a study. scripts/control.mjs writes them. */
+export interface StudyTask {
+  readonly id: string;
+  /** The step whose agent leads that part of the work. */
+  readonly lead: string;
+  readonly stage: ResearchStage;
+  readonly title: string;
+  readonly threadId: string | null;
+  /** Who does it: an agent, the Orchestrator itself, or the study's own agent at its turn. */
+  readonly by: "agent" | "orchestrator" | "workflow";
+  readonly startedAt: string;
+  readonly endedAt: string | null;
+  readonly failed: boolean;
+}
+
+const TASK_LEADS: Readonly<Record<string, readonly [lead: string, stage: ResearchStage]>> = {
+  plan: ["assess", "plan"],
+  design: ["design", "design"],
+  experiments: ["implement/data", "experiments"],
+  analysis: ["analyst", "analysis"],
+  literature: ["literature", "paper"],
+  paper: ["paper", "paper"],
+};
+
+/** The tasks in .research/tasks.json. An entry that is not one is left out. */
+export function studyTasks(contents: string): ReadonlyArray<StudyTask> {
+  let entries: unknown;
+  try {
+    entries = JSON.parse(contents);
+  } catch {
+    return [];
+  }
+  return (Array.isArray(entries) ? entries : []).flatMap((entry: unknown) => {
+    const text = (name: string) => {
+      const value = field(entry, name);
+      return typeof value === "string" ? value : null;
+    };
+    const [id, title, startedAt, by] = [text("id"), text("title"), text("startedAt"), text("by")];
+    const place = TASK_LEADS[text("stage") ?? ""];
+    if (id === null || title === null || startedAt === null || place === undefined) return [];
+    if (by !== "agent" && by !== "orchestrator" && by !== "workflow") return [];
+    return [
+      {
+        id,
+        title,
+        startedAt,
+        by,
+        lead: place[0],
+        stage: place[1],
+        threadId: text("threadId"),
+        endedAt: text("endedAt"),
+        failed: field(entry, "failed") === true,
+      },
+    ];
+  });
+}
+
+/** The first message to a study's Orchestrator: what the person wants comes first. */
+export const orchestrate = (
+  request: string,
+  study: { readonly folder: string; readonly runId: string; readonly threadId: string },
+) => `${request.trim()}
 
 ---
 
-You answer a person's questions about the research study in the folder ${folder}.
+You are the Orchestrator of the research study in the folder ${study.folder}: the person's right hand for everything about it. You answer questions, change things, and direct the other agents. The study is run ${study.runId}; your own thread is ${study.threadId}. A program runs the study's workflow, and the command research-app steers it. Run research-app help once to see how.
 
-- Read .research/STATE.md first: it holds what is done, what was decided, and what comes next. Then read what the question needs, such as .research/plan.md, analysis/, and paper/. Never print a large file whole.
-- A program runs the study, and other agents do the work, maybe right now. Do not change any file, start an experiment, or stop a process.
-- When the person wants something in the study to be different, say in one sentence what you would pass on. Once they agree, add it to .research/instructions.md as a new list item at the end. Every agent reads that file when its turn starts. A study that is finished has no more turns, so then tell them to research the folder again.
-- Never invent a result. Say so when the files do not answer the question.
-- Answer in the language of the question, briefly and in plain words, for someone who does not know the code.`;
+- Start with "research-app status ${study.runId}" and .research/STATE.md, which holds what is done, what was decided, and what comes next. Look at the status again before each change, because a study at work can end meanwhile.
+- Do what the person asks, now. Do not tell them to do it themselves or to start over. Ask first only before you delete results, cancel the study, start it again, or run something for more than an hour.
+- While the study is at work, its agents use its files, so do not change those. Use "insert" to give work to the agent of a stage at its turn; an experiment you insert is judged by the analysis like the others. When the study asks the person something, "answer" it only with what the person decided.
+- After the study has ended, everything is open to you: the design, the code, further experiments, the analysis, and the paper. Do small things yourself, between "begin" and "end". Give larger ones with "tell" to the agent of that stage, which knows its own work, or to a new agent. Each then shows in the app under its stage. Never let two work on the same files at once. Check their work before you say that it is done.
+- A short title in the person's language names each piece of work, such as "Fix the writing".
+- Before the paper changes, copy the folder paper/ to .research/drafts/. Every result in it comes from a measured file through its macro in numbers.tex: never type or invent one. After a change, build it with tectonic in paper/ and look at the pages.
+- A new experiment writes to its own folder .research/runs/<id>/, with metrics.json and log.txt. Start one that takes over 10 minutes in the background, and say how long it takes. Keep the person's original files.
+- Never print a large file whole. Say so when the files do not answer a question.
+- Write in the language of the person, briefly and in plain words, for someone who does not know the code.`;
 
 /** Who the chat shows when nobody is picked: the agent at work, else the last one that worked. */
 export function agentToFollow(steps: Parameters<typeof researchAgents>[0]): string | null {
@@ -561,6 +629,8 @@ export type ActivityWork =
       readonly problems: number;
     }
   | { readonly type: "ask" }
+  | { readonly type: "asked"; readonly role: string; readonly review: boolean }
+  | { readonly type: "task"; readonly title: string; readonly inserted: boolean }
   | { readonly type: "answer"; readonly choice: string; readonly reason: string };
 
 export interface Activity {
@@ -572,6 +642,7 @@ export interface Activity {
     | { readonly instanceId: string | null; readonly model: string | null }
     | "python"
     | "coordinator"
+    | "orchestrator"
     | "person";
   readonly work: ActivityWork;
   readonly stage: ResearchStage;
@@ -715,6 +786,22 @@ export function researchActivity(
       }
     }
   }
+  // After the study, a turn is something the person asked of an agent in its own chat.
+  const over = steps.every(({ endedAt }) => endedAt !== null) ? steps.at(-1)?.endedAt : null;
+  for (const turn of over ? turns : []) {
+    const step = steps.find(({ threadId }) => threadId === turn.threadId);
+    if (step === undefined || !over || turn.startedAt <= over) continue;
+    rows.push({
+      key: `${turn.threadId}@${turn.startedAt}`,
+      stage: stageOfStep(step.name) ?? "plan",
+      at: turn.startedAt,
+      endedAt: turn.endedAt,
+      failed: false,
+      threadId: turn.threadId,
+      by: { instanceId: turn.instanceId, model: turn.model },
+      work: { type: "asked", ...roleOf(step.name) },
+    });
+  }
   const colab = new Set(
     steps.flatMap(({ name }) => /^(run\/[^/]+\/\d+)\/colab$/.exec(name)?.[1] ?? []),
   );
@@ -818,4 +905,32 @@ export function agentsReady(
     providers.some((provider) => provider.enabled && isProviderCheckPending(provider))
     ? "checking"
     : "none";
+}
+
+/** The rows with what the Orchestrator added, each at its time and under its stage. */
+export function withTasks(
+  rows: ReadonlyArray<Activity>,
+  tasks: ReadonlyArray<StudyTask>,
+): ReadonlyArray<Activity> {
+  const added = tasks.map((task): Activity => ({
+    key: task.id,
+    at: task.startedAt,
+    // The study's own agent does an inserted one, in rows of its own.
+    endedAt: task.by === "workflow" ? task.startedAt : task.endedAt,
+    by: "orchestrator",
+    work: { type: "task", title: task.title, inserted: task.by === "workflow" },
+    stage: task.stage,
+    failed: task.failed,
+    threadId: task.threadId,
+  }));
+  // What the Orchestrator told an agent is a task already.
+  const told = (row: Activity) =>
+    row.work.type === "asked" &&
+    tasks.some(
+      ({ threadId, startedAt, endedAt }) =>
+        threadId === row.threadId && startedAt <= row.at && (endedAt === null || row.at <= endedAt),
+    );
+  return added.length === 0
+    ? rows
+    : [...rows.filter((row) => !told(row)), ...added].sort((a, b) => a.at.localeCompare(b.at));
 }

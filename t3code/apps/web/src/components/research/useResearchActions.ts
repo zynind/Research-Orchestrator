@@ -30,6 +30,7 @@ import { joinMenuGroups } from "../threadActionMenu.logic";
 import { toastManager } from "../ui/toast";
 import { editNewResearch } from "./newResearchDraft";
 import {
+  chatsOf,
   dropRun,
   isSnoozed,
   isUnread,
@@ -110,7 +111,8 @@ export function useResearchActions(environmentId: EnvironmentId) {
     save(node.run.runId, { title: next === node.run.title ? undefined : next });
   };
 
-  const keepAskThread = (runId: string, askThread: string) => save(runId, { askThread });
+  const addChat = (runId: string, threadId: string) =>
+    save(runId, { chats: [threadId, ...chatsOf(entries[runId])], askThread: undefined });
 
   const detailOf = async (node: WorkflowRunNode) => {
     const detail = await readRun({ environmentId, input: { runId: node.run.runId } });
@@ -296,5 +298,5 @@ export function useResearchActions(environmentId: EnvironmentId) {
     }
   };
 
-  return { entries, titleOf, unread, markSeen, rename, drop, keepAskThread, showMenu };
+  return { entries, titleOf, unread, markSeen, rename, drop, addChat, showMenu };
 }

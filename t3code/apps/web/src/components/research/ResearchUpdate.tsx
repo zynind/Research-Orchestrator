@@ -10,7 +10,7 @@ import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popov
 import { toastManager } from "../ui/toast";
 import { isNewerRelease } from "./research.logic";
 
-const CHECK_MS = 60 * 60_000;
+const CHECK_MS = 10 * 60_000;
 
 /** Where scripts/update.mjs answers. The app run from the repo has no such file. */
 const Launcher = Schema.Struct({ url: Schema.String, token: Schema.String });
@@ -57,8 +57,16 @@ function useUpdate() {
     };
     if (!busy) void check();
     const timer = setInterval(() => void check(), busy ? 1_000 : CHECK_MS);
+    // A person who comes back to the app hears of a new version at once.
+    const back = () => {
+      if (document.visibilityState === "visible") void check();
+    };
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("focus", back);
     return () => {
       left = true;
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("focus", back);
       clearInterval(timer);
     };
   }, [busy, restartingTo]);

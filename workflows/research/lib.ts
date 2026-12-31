@@ -160,6 +160,16 @@ function current<A extends Entry>(entries: ReadonlyArray<A>): ReadonlyArray<A> {
   return entries.filter((entry) => last.get(subject(entry)) === entry);
 }
 
+/** What the person's Orchestrator had done beside the workflow, so that the agents know of it. */
+function orchestrated(project: string): ReadonlyArray<string> {
+  const tasks: ReadonlyArray<{ id: string; stage: string; title: string; by: string; endedAt: string | null; answer?: string }> =
+    readJson(memory(project, "tasks.json")) ?? [];
+  const lines = tasks
+    .filter(({ by }) => by !== "workflow")
+    .map(({ id, stage, title, endedAt, answer }) => `- [${stage}] ${title} (${id}): ${endedAt === null ? "at work" : (answer ?? "done").replace(/\s+/g, " ").slice(0, 600)}`);
+  return lines.length > 0 ? ["## Extra work of the Orchestrator", "", ...lines, ""] : [];
+}
+
 /** Adds one entry to the shared memory. The same key replaces its entry, so a retry is safe. */
 export function remember(project: string, entry: Entry): void {
   const file = memory(project, "log.json");
@@ -179,6 +189,7 @@ export function remember(project: string, entry: Entry): void {
       "Written by the coordinator. Agents read it and do not edit it.",
       "",
       ...(asked ? ["## Instructions from the person", "", asked, ""] : []),
+      ...orchestrated(project),
       "## Next",
       "",
       entry.next,

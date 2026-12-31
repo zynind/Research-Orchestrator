@@ -123,6 +123,11 @@ try {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(link);
+  // What the agent of the Control center uses.
+  const control = windows
+    ? spawnSync(join(system32, "cmd.exe"), ["/d", "/c", join(app, "tools/research-app.cmd"), "list"], { encoding: "utf8" })
+    : spawnSync(join(app, "tools/research-app"), ["list"], { encoding: "utf8" });
+  assert.equal(control.status, 0, `${control.stdout}${control.stderr}`);
   if (process.argv.includes("--new-user")) {
     await page.getByRole("heading", { name: "Welcome" }).waitFor({ timeout: 60_000 });
     await page.screenshot({ path: join(shots, "1-welcome.png") });

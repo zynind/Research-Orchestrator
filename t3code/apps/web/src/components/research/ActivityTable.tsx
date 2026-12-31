@@ -8,7 +8,7 @@ import { cn } from "../../lib/utils";
 import { formatShortTimestamp, formatUpcomingTimestamp } from "../../timestampFormat";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { useWorkName } from "./AgentChat";
+import { useAgentLabel, useWorkName } from "./AgentChat";
 import { AgentIcon, agentName, useAgentProviders } from "./AgentIcon";
 import { useStageLabels } from "./useStageLabels";
 import {
@@ -18,6 +18,8 @@ import {
   researchActivity,
   type Activity,
   type ActivityWork,
+  type StudyTask,
+  withTasks,
 } from "./research.logic";
 
 function WithTooltip({
@@ -97,6 +99,7 @@ function useWorkText(environmentId: EnvironmentId) {
   const gt = useGT();
   const m = useMessages();
   const agentActivity = useAgentActivity();
+  const nameOf = useAgentLabel();
   const timestampFormat = useEnvironmentSettings(
     environmentId,
     (settings) => settings.timestampFormat,
@@ -148,6 +151,10 @@ function useWorkText(environmentId: EnvironmentId) {
       }
       case "ask":
         return gt`Request your decision`;
+      case "asked":
+        return gt`What you asked in the chat: ${{ work: nameOf(work) }}`;
+      case "task":
+        return work.inserted ? gt`Added: ${{ title: work.title }}` : work.title;
       case "answer":
         return work.reason === "" ? work.choice : `${work.choice}: ${work.reason}`;
     }
@@ -159,12 +166,15 @@ export function ActivityTable({
   environmentId,
   steps,
   turns,
+  tasks,
   loading,
   onOpenThread,
 }: {
   readonly environmentId: EnvironmentId;
   readonly steps: ReadonlyArray<WorkflowStep>;
   readonly turns: ReadonlyArray<WorkflowTurn>;
+  /** What the Orchestrator added. */
+  readonly tasks: ReadonlyArray<StudyTask>;
   readonly loading: boolean;
   readonly onOpenThread: (threadId: string) => void;
 }) {
@@ -181,7 +191,7 @@ export function ActivityTable({
     month: "long",
   });
   const stages = useStageLabels();
-  const rows = researchActivity(steps, turns);
+  const rows = withTasks(researchActivity(steps, turns), tasks);
   if (rows.length === 0) {
     return (
       <p role="status" className="p-6 text-sm text-muted-foreground">
@@ -192,6 +202,7 @@ export function ActivityTable({
   const who = ({ by }: Activity): string => {
     if (by === "python") return "Python";
     if (by === "coordinator") return gt`Coordinator`;
+    if (by === "orchestrator") return gt`Orchestrator`;
     if (by === "person") return gt({ context: "the person using the app" })`You`;
     const provider = providers.find(({ instanceId }) => instanceId === by.instanceId);
     return provider === undefined ? (by.instanceId ?? gt`Agent`) : agentName(provider);
