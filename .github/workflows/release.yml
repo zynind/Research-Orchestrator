@@ -5,6 +5,9 @@ name: Release
 on:
   push:
     tags: ["20[0-9][0-9]-*"]
+    # A tag can only read a cache that main saved, so main saves the LaTeX packages when they change.
+    branches: [main]
+    paths: [scripts/latex/**]
   workflow_dispatch:
     inputs:
       release:
@@ -29,10 +32,21 @@ jobs:
           key: latex-${{ hashFiles('scripts/latex/*') }}
       - run: tools/node scripts/package.ts mac-arm64 mac-x64 win-x64
       - run: ls -lh release
+      # One each, so that a test downloads only its own.
       - uses: actions/upload-artifact@v5
         with:
-          name: packages
-          path: release/*.zip
+          name: package-win-x64
+          path: release/*-win-x64.zip
+          compression-level: 0
+      - uses: actions/upload-artifact@v5
+        with:
+          name: package-mac-arm64
+          path: release/*-mac-arm64.zip
+          compression-level: 0
+      - uses: actions/upload-artifact@v5
+        with:
+          name: package-mac-x64
+          path: release/*-mac-x64.zip
           compression-level: 0
 
   test:
@@ -51,19 +65,16 @@ jobs:
       - uses: actions/checkout@v6
         with:
           sparse-checkout: scripts
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 26
       - uses: actions/download-artifact@v6
         if: ${{ !inputs.release }}
         with:
-          name: packages
+          name: package-${{ matrix.target }}
           path: packages
       - if: ${{ inputs.release }}
         run: gh release download ${{ inputs.release }} --pattern "*${{ matrix.target }}.zip" --dir packages
         env:
           GH_TOKEN: ${{ github.token }}
-      - run: npm install --no-save playwright@1.64.1 && npx playwright install chromium
+      - run: npm install --no-save playwright@1.64.1 && npx playwright install --only-shell chromium
       - run: node scripts/test-package.mjs packages/Research-Orchestrator-${{ matrix.target }}.zip shots --new-user
       - uses: actions/upload-artifact@v5
         if: always()
@@ -80,7 +91,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v6
         with:
-          name: packages
+          pattern: package-*
+          merge-multiple: true
       - run: |
           gh release create "$GITHUB_REF_NAME" --latest ./*.zip --repo "$GITHUB_REPOSITORY" --title "Research Orchestrator $GITHUB_REF_NAME" --notes "Download the zip for your computer, extract it, and double-click **Open-Windows.bat** or **Open-Mac.command**. Nothing else has to be installed.
 

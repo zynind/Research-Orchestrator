@@ -77,7 +77,9 @@ async function install() {
   const { fetchPnpm } = await import("./tools.mjs");
   // T3 Code's own install scripts would add its Git hook to this repo.
   step("Installing what the app needs (a few minutes the first time)", process.execPath,
-    [await fetchPnpm(join(root, "tools")), "install", "--frozen-lockfile", "--ignore-scripts"]);
+    [await fetchPnpm(join(root, "tools")), "install", "--frozen-lockfile", "--ignore-scripts",
+      // To make packages, only what the app and package.ts need: the phone app is most of the rest.
+      ...(option("build-only") ? ["@t3tools/monorepo", "@t3tools/web...", "t3...", "@t3tools/scripts..."].flatMap((name) => ["--filter", name]) : [])]);
 }
 
 /** Builds the app when it is missing or t3code/ has another version than the last build. */

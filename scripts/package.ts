@@ -89,17 +89,16 @@ async function latexPackages(): Promise<string> {
       await run(join(root, "tools/tectonic"), [...args, "--outdir", work, join(samples, file)], work, { TECTONIC_CACHE_DIR: folder });
   };
   try {
-    // A download that breaks off goes on where it was.
+    // A download that breaks off goes on where it was. One that is complete needs no network.
     for (let attempt = 1; ; attempt++) {
       try {
-        await build();
-        break;
+        if (attempt > 1 || !existsSync(folder)) await build();
+        await build("--only-cached");
+        return folder;
       } catch (error) {
         if (attempt === 5) throw error;
       }
     }
-    await build("--only-cached");
-    return folder;
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
