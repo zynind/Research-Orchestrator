@@ -1,4 +1,6 @@
-import type { EnvironmentId, ModelSelection, ServerSettings } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import { autoRouteChain, isSameModel, pickRoute } from "@t3tools/shared/usageLimits";
 import { T } from "gt-react";
 import { CheckIcon } from "lucide-react";

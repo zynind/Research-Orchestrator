@@ -1,5 +1,6 @@
 import type { WorkflowRunNode } from "@t3tools/client-runtime/workflows";
-import { EnvironmentId, ThreadId, type WorkflowStep, type WorkflowTurn } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { WorkflowStep, WorkflowTurn } from "@t3tools/contracts/workflow";
 import { T, useGT } from "gt-react";
 
 import { cn } from "../../lib/utils";

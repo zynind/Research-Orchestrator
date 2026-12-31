@@ -1,14 +1,11 @@
-import {
-  CommandId,
-  MessageId,
-  type ModelSelection,
-  type OrchestrationV2Command,
-  type OrchestrationV2Run,
-  type OrchestrationV2TurnItem,
-  type RunId,
-  type ServerSettings,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { CommandId, MessageId, type RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type {
+  OrchestrationV2Command,
+  OrchestrationV2Run,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import { latestRootProviderFailure } from "@t3tools/shared/orchestrationV2ThreadError";
 import { autoRouteChain, isSameModel } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";

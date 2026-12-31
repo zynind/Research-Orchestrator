@@ -12,7 +12,7 @@ import { toastManager } from "../ui/toast";
 import { researchNews } from "./research.logic";
 import { useResearchActions } from "./useResearchActions";
 import { useResearchEnvironmentId, useResearchRuns } from "./useResearchRuns";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 /** Tells the person when a study needs a decision, stops or finishes, wherever they are. */
 export function ResearchNotifier() {

@@ -1,4 +1,5 @@
-import type { EnvironmentId, WorkflowQuestion, WorkflowStep } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { WorkflowQuestion, WorkflowStep } from "@t3tools/contracts/workflow";
 import { T, useGT } from "gt-react";
 import { FileTextIcon } from "lucide-react";
 import { useState } from "react";

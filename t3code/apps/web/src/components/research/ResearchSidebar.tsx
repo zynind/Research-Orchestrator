@@ -1,5 +1,5 @@
 import type { WorkflowRunNode } from "@t3tools/client-runtime/workflows";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { PinIcon, PlusIcon } from "lucide-react";

@@ -1,13 +1,13 @@
 import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/locales";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import type { McpServerConfig } from "@t3tools/contracts/agentTools";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   defaultInstanceIdForDriver,
-  type EnvironmentId,
-  type McpServerConfig,
-  type ModelSelection,
   ProviderDriverKind,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { autoRouteChain, isSameModel, withWorkflowRoute } from "@t3tools/shared/usageLimits";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -191,7 +191,6 @@ function Agent({
           provider={provider}
           enabled
           readOnly={false}
-          onEnable={() => void enable()}
           displayName={name}
           managedRuntime={driver === "antigravity"}
         />
@@ -249,7 +248,7 @@ function Models({ environmentId }: { readonly environmentId: EnvironmentId }) {
         current.model,
       )}
       triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-      triggerAriaLabel={isNew ? gt`Add model` : gt`Model ${{ position: index + 1 }}`}
+      settingLabel={isNew ? gt`Add model` : gt`Model ${{ position: index + 1 }}`}
       {...(isNew ? { triggerLabel: gt`Add model` } : {})}
       onInstanceModelChange={(instanceId, model) =>
         put(index, pickModelSelection(isNew ? null : current, instanceId, model))

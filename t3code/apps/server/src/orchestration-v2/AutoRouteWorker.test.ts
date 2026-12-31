@@ -3,15 +3,16 @@ import {
   CommandId,
   EnvironmentId,
   MessageId,
-  type ModelSelection,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2WorkflowOrigin,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2WorkflowOrigin,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as DateTime from "effect/DateTime";
@@ -21,7 +22,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
-import type { Scope } from "effect/Scope";
+import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -70,12 +71,12 @@ const limitedThread = (
     readonly emit: (
       events: ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>,
     ) => Effect.Effect<void>;
-    readonly refuse: (index: number) => Effect.Effect<void, never, Scope>;
+    readonly refuse: (index: number) => Effect.Effect<void, never, Scope.Scope>;
     readonly sweep: Effect.Effect<void>;
     readonly projection: Effect.Effect<
       Effect.Success<ReturnType<Orchestrator.OrchestratorV2["Service"]["getThreadProjection"]>>
     >;
-  }) => Effect.Effect<void, never, Scope>,
+  }) => Effect.Effect<void, never, Scope.Scope>,
   workflowRun?: OrchestrationV2WorkflowOrigin,
   registry = ProviderRegistryMock.layer([serverProvider(claude), serverProvider(codex)]),
 ) =>

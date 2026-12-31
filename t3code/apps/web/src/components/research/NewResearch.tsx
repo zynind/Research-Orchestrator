@@ -7,7 +7,7 @@ import {
   inferProjectTitleFromPath,
 } from "@t3tools/client-runtime/state/projects";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { autoRouteChain, withWorkflowRoute } from "@t3tools/shared/usageLimits";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";

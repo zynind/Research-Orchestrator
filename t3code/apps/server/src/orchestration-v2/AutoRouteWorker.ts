@@ -1,10 +1,6 @@
-import {
-  CommandId,
-  type ModelSelection,
-  type OrchestrationV2DomainEvent,
-  type RunId,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { CommandId, type RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { autoRouteChain, pickRoute, withWorkflowRoute } from "@t3tools/shared/usageLimits";
 import { routineSpan } from "@t3tools/shared/observability";

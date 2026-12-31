@@ -1,6 +1,7 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { WorkflowRunNode } from "@t3tools/client-runtime/workflows";
-import { type EnvironmentId, ThreadId, type WorkflowStep } from "@t3tools/contracts";
+import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { WorkflowStep } from "@t3tools/contracts/workflow";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { CheckIcon, EllipsisIcon } from "lucide-react";

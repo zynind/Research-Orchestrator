@@ -1,4 +1,5 @@
-import { ThreadId, type WorkflowStep, type WorkflowTurn } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { WorkflowStep, WorkflowTurn } from "@t3tools/contracts/workflow";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 

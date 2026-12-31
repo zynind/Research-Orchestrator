@@ -5,7 +5,9 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { WorkflowRunNode } from "@t3tools/client-runtime/workflows";
-import type { ContextMenuSource, EnvironmentId, WorkflowRunEntry } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ContextMenuSource } from "@t3tools/contracts/ipc";
+import type { WorkflowRunEntry } from "@t3tools/contracts/settings";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
@@ -253,7 +255,7 @@ export function useResearchActions(environmentId: EnvironmentId) {
           return await withFolder(node, copyToClipboard);
         case "resume": {
           const resumed = await resume({ environmentId, input: { runId: run.runId } });
-          if (resumed._tag === "Failure") throw squashAtomCommandFailure(resumed);
+          if (resumed._tag === "Failure") failed(titleOf(node), squashAtomCommandFailure(resumed));
           return;
         }
         case "again":

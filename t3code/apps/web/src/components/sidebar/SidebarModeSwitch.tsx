@@ -4,7 +4,7 @@ import { T, useGT } from "gt-react";
 import { CodeXmlIcon, FlaskConicalIcon } from "lucide-react";
 import { useSyncExternalStore } from "react";
 
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import { arrangeRuns } from "../research/research.logic";
 import { useResearchActions } from "../research/useResearchActions";

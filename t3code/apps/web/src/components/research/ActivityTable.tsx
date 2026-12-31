@@ -1,4 +1,5 @@
-import type { EnvironmentId, WorkflowStep, WorkflowTurn } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { WorkflowStep, WorkflowTurn } from "@t3tools/contracts/workflow";
 import { T, useGT, useMessages } from "gt-react";
 import { Fragment, type ReactNode } from "react";
 
