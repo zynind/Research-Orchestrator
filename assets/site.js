@@ -16,12 +16,3 @@ const nav = document.querySelector(".nav");
 const onScroll = () => nav.classList.toggle("is-scrolled", scrollY > 12);
 addEventListener("scroll", onScroll, { passive: true });
 onScroll();
-
-if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-  // Letters and windows are measured, so fonts, images, and the entrance have to be done first.
-  if (document.readyState !== "complete") await new Promise((done) => addEventListener("load", done, { once: true }));
-  await document.fonts.ready;
-  const { startLogoPhysics } = await import("./logos.js");
-  await Promise.allSettled(document.querySelector(".hero").getAnimations({ subtree: true }).map((a) => a.finished));
-  startLogoPhysics();
-}

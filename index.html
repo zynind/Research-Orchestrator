@@ -30,7 +30,7 @@
   <symbol id="agents" viewBox="0 0 24 24"><path d="M12 3v4M5 7h14v12H5zM9 12v2M15 12v2"/></symbol>
   <symbol id="folder" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
 </svg>
-<div class="page home">
+<div class="page">
 <nav class="nav"><div class="nav-inner">
   <a class="nav-brand" href="#" aria-label="Research Orchestrator home"><b>Research</b> <span>Orchestrator</span></a>
   <div class="nav-right">
@@ -42,50 +42,39 @@
 
 <main>
 <section class="hero">
-  <div class="hero-float" aria-hidden="true">
-    <span class="hero-float-mark" data-harness="claude"><span class="hero-float-card"><img src="assets/claude-ai-icon.svg" alt=""></span></span>
-    <span class="hero-float-mark" data-harness="codex"><span class="hero-float-card"><img src="assets/openai_dark.svg" alt=""></span></span>
-    <span class="hero-float-mark" data-harness="antigravity"><span class="hero-float-card"><img src="assets/antigravity.webp" alt=""></span></span>
-  </div>
   <div class="hero-copy">
-    <h1 data-rise><span>From a plan</span> <span>to a finished</span> <span>paper.</span></h1>
-    <p data-rise style="--d:90ms">Claude, GPT, and Gemini do the study and review each other's work, on your computer and with <strong>your subscriptions</strong>.</p>
-    <div class="actions" data-rise style="--d:180ms"><div class="dl" data-downloads>
+    <h1>From a plan to a finished paper.</h1>
+    <p>Claude, GPT, and Gemini do the study and review each other's work, on your computer and with your subscriptions.</p>
+    <div class="dl" data-downloads>
       <a class="dl-btn dl-btn--main" data-os="win" href="https://github.com/zynind/Research-Orchestrator/releases/latest/download/Research-Orchestrator-win-x64.zip"><svg><use href="#windows"/></svg><span>Windows</span></a>
       <a class="dl-btn" data-os="mac" href="https://github.com/zynind/Research-Orchestrator/releases/latest/download/Research-Orchestrator-mac-arm64.zip"><svg><use href="#apple"/></svg><span>Mac</span></a>
       <a class="dl-btn" data-os="intel" href="https://github.com/zynind/Research-Orchestrator/releases/latest/download/Research-Orchestrator-mac-x64.zip"><svg><use href="#apple"/></svg><span>Intel Mac</span></a>
       <a class="dl-btn dl-btn--source" href="https://github.com/zynind/Research-Orchestrator"><svg><use href="#github"/></svg><span>See the code</span></a>
-    </div></div>
+    </div>
   </div>
-  <div class="hero-stage">
-    <div class="hero-desktop tilt"><img src="assets/app.webp" width="2360" height="1600" alt="The Research page: a project folder, instructions, the paper's language, and the button Start research"></div>
-    <div class="hero-phone tilt"><div class="sheet" role="img" aria-label="The stages of a study: plan, design, experiments, analysis, and paper">
-      <h3>Your study</h3>
-      <ol class="stages">
-        <li class="ok"><b>Plan</b><span>Checked, with its data</span></li>
-        <li class="ok"><b>Design</b><span>Fixed before any result</span></li>
-        <li class="ask"><b>Pilot</b><span>Waits for your approval</span></li>
-        <li><b>Experiments</b><span>Run on your computer</span></li>
-        <li><b>Analysis</b><span>By another provider</span></li>
-        <li><b>Paper</b><span>LaTeX and PDF</span></li>
-      </ol>
-      <div class="sheet-btn">Approve</div>
-    </div></div>
-  </div>
+  <img class="window" src="assets/app.webp" width="1800" height="1190" alt="The Research page: a project folder, instructions, where experiments run, the paper's language, and the button Start research">
+  <ol class="stages">
+    <li><h3>Plan</h3><p>Checked, with its data</p></li>
+    <li><h3>Design</h3><p>Fixed before any result</p><span class="you"><svg><use href="#person"/></svg>You approve</span></li>
+    <li><h3>Pilot</h3><p>A small run first</p><span class="you"><svg><use href="#person"/></svg>You approve</span></li>
+    <li><h3>Experiments</h3><p>All runs, with their logs</p></li>
+    <li><h3>Analysis</h3><p>By another provider</p></li>
+    <li><h3>Paper</h3><p>LaTeX and PDF</p><span class="you"><svg><use href="#person"/></svg>You approve</span></li>
+  </ol>
 </section>
 
 <section class="byo">
-  <h2><span>Bring your</span> <span>own sub.</span></h2>
+  <h2>Bring your own sub.</h2>
   <ul>
-    <li><span class="tile tilt"><img src="assets/claude-ai-icon.svg" alt="" width="48" height="48"></span><strong>Claude</strong><code>Claude subscription</code></li>
-    <li><span class="tile tilt"><img src="assets/openai_dark.svg" alt="" width="48" height="48"></span><strong>Codex</strong><code>ChatGPT subscription</code></li>
-    <li><span class="tile tilt"><img src="assets/antigravity.webp" alt="" width="48" height="48"></span><strong>Antigravity</strong><code>Google account</code></li>
+    <li><img src="assets/claude-ai-icon.svg" alt="" width="40" height="40"><div><h3>Claude</h3><p>Claude subscription</p></div></li>
+    <li><img src="assets/openai_dark.svg" alt="" width="40" height="40"><div><h3>Codex</h3><p>ChatGPT subscription</p></div></li>
+    <li><img src="assets/antigravity.webp" alt="" width="40" height="40"><div><h3>Antigravity</h3><p>Google account</p></div></li>
   </ul>
 </section>
 
 <section class="relay" id="how">
   <div class="stage" data-holds>
-    <h2><span>One agent does the work,</span> <span>another one checks it</span></h2>
+    <h2>One agent does the work, another&nbsp;one checks it.</h2>
     <div class="lanes">
       <div class="lane" style="grid-row:1" aria-hidden="true"><span>You</span></div>
       <div class="lane" style="grid-row:2" aria-hidden="true"><span>Agents</span></div>
@@ -115,34 +104,40 @@
   </div>
 </section>
 
-<section class="phones">
-  <div class="phones-head"><h2><span>Agents write the paper,</span> <span>programs check the facts</span></h2></div>
-  <div class="phones-row" tabindex="0" role="region" aria-label="What is checked">
-    <figure class="tilt"><figcaption>Every number comes from a result file.</figcaption>
-      <div class="sheet" aria-hidden="true"><h3>Numbers</h3><ul class="rows"><li class="ok"><b>Accuracy</b><span>results.json</span></li><li class="ok"><b>Std. deviation</b><span>results.json</span></li><li class="ok"><b>Number of seeds</b><span>config.json</span></li><li class="bad"><b>Improvement</b><span>Sent back to the agent</span></li><li class="ok"><b>Test samples</b><span>data.json</span></li><li class="ok"><b>Run time</b><span>run.log</span></li></ul></div></figure>
-    <figure class="tilt"><figcaption>Every reference is looked up.</figcaption>
-      <div class="sheet" aria-hidden="true"><h3>References</h3><ul class="rows"><li class="ok"><b>Title and DOI</b><span>Crossref</span></li><li class="ok"><b>Preprint</b><span>arXiv</span></li><li class="bad"><b>Retracted paper</b><span>Must be replaced</span></li><li class="ok"><b>Title and DOI</b><span>Crossref</span></li><li class="bad"><b>Does not exist</b><span>Must be replaced</span></li><li class="ok"><b>Preprint</b><span>arXiv</span></li></ul></div></figure>
-    <figure class="tilt"><figcaption>You decide at three points.</figcaption>
-      <div class="sheet" aria-hidden="true"><h3>Your approval</h3><ul class="rows"><li class="ok"><b>Design</b><span>Approved</span></li><li class="ok"><b>After the pilot</b><span>Approved</span></li><li class="ask"><b>Paper draft</b><span>Waits for you</span></li></ul><div class="sheet-btn">Approve</div><div class="sheet-btn ghost">Revise</div></div></figure>
-    <figure class="tilt"><figcaption>The paper, in any language.</figcaption>
-      <div class="sheet paper" aria-hidden="true"><i class="t"></i><i class="t s"></i><i class="gap"></i><i></i><i></i><i></i><i class="s"></i><svg viewBox="0 0 200 90"><path d="M8 4v78h186" /><path class="l" d="M12 74 48 50 84 40 120 26 156 20 192 14"/><path class="l two" d="M12 78 48 66 84 58 120 50 156 47 192 44"/></svg><i></i><i></i><i></i><i></i><i class="s"></i></div></figure>
+<section class="checks">
+  <h2>Agents write the paper, programs check the facts.</h2>
+  <div class="split">
+    <svg class="paper" viewBox="0 0 480 624" role="img" aria-label="A page of a paper. Its numbers, its figure, and its references are each marked as checked">
+      <rect class="sheet" width="480" height="624" rx="8"/>
+      <g class="ink"><rect x="48" y="48" width="320" height="16" rx="3"/><rect x="48" y="76" width="208" height="16" rx="3"/></g>
+      <g class="text"><rect x="48" y="120" width="336" height="6" rx="2"/><rect x="48" y="136" width="336" height="6" rx="2"/><rect x="48" y="152" width="336" height="6" rx="2"/><rect x="48" y="168" width="224" height="6" rx="2"/></g>
+      <g class="axis"><path d="M48 208v144h336"/><path class="l1" d="M56 336 120 292 184 268 248 244 312 232 376 222"/><path class="l2" d="M56 344 120 322 184 306 248 294 312 288 376 282"/></g>
+      <g class="text"><rect x="48" y="384" width="336" height="6" rx="2"/><rect x="48" y="400" width="336" height="6" rx="2"/><rect x="48" y="416" width="176" height="6" rx="2"/></g>
+      <g class="ink"><rect x="48" y="456" width="112" height="12" rx="3"/></g>
+      <g class="text"><rect x="48" y="488" width="336" height="6" rx="2"/><rect x="48" y="504" width="272" height="6" rx="2"/><rect x="48" y="520" width="320" height="6" rx="2"/><rect x="48" y="536" width="240" height="6" rx="2"/><rect x="48" y="552" width="304" height="6" rx="2"/></g>
+      <svg class="ck" x="416" y="132" width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="12"/><path d="m7 12.5 3.4 3.4L17 9"/></svg><svg class="ck" x="416" y="268" width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="12"/><path d="m7 12.5 3.4 3.4L17 9"/></svg><svg class="ck" x="416" y="512" width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="12"/><path d="m7 12.5 3.4 3.4L17 9"/></svg>
+    </svg>
+    <dl>
+      <div><dt>Numbers</dt><dd>A program compares every number with the result files. One that does not match goes back to the agent.</dd></div>
+      <div><dt>References</dt><dd>Every reference is looked up in Crossref and arXiv, also for retractions.</dd></div>
+      <div><dt>Figures</dt><dd>Every figure names the script and the data it was made from.</dd></div>
+      <div><dt>Language</dt><dd>Write it in any language. The program reports letters that the font lacks.</dd></div>
+    </dl>
   </div>
 </section>
 
-<section class="fork" id="download">
-  <div class="loud tilt"><ol><li><span>Download the zip.</span></li><li><span>Extract it.</span></li><li><span>Double-click <b>Open&#8209;Windows</b> or <b>Open&#8209;Mac</b>.</span></li></ol></div>
-  <div class="copy">
-    <h2>Nothing else to install.</h2>
-    <p class="lead">Three steps, and the browser opens by itself.</p>
-    <p><strong>Finds your agents.</strong> Claude, Codex, and Gemini on your computer are used as they are. <strong>None yet?</strong> The first page installs one and signs you in. <strong>Blocked the first time?</strong> The zip is not signed. On Windows, choose More info, then Run anyway. On a Mac, open System Settings, then Privacy &amp; Security, and choose Open Anyway.</p>
-    <a class="source" href="https://github.com/zynind/Research-Orchestrator/releases"><svg><use href="#github"/></svg>All releases</a>
-  </div>
-</section>
-
-<section class="cta">
-  <h2><span>Your plan deserves</span> <span>more than a folder.</span></h2>
+<section class="get" id="download">
+  <h2>Nothing else to install.</h2>
   <div class="dl" data-downloads></div>
-  <div class="pile" aria-hidden="true"><span data-harness="claude"><img src="assets/claude-ai-icon.svg" alt=""></span><span data-harness="codex"><img src="assets/openai_dark.svg" alt=""></span><span data-harness="antigravity"><img src="assets/antigravity.webp" alt=""></span></div>
+  <ol class="steps">
+    <li><h3>Download the zip</h3><p>One file for your computer.</p></li>
+    <li><h3>Extract it</h3><p>On Windows, right-click it and choose Extract All.</p></li>
+    <li><h3>Double-click Open&#8209;Windows or Open&#8209;Mac</h3><p>The browser opens by itself.</p></li>
+  </ol>
+  <div class="notes">
+    <div><h3>No agent yet?</h3><p>Claude, Codex, and Gemini on your computer are found by themselves. If you have none, the first page installs one and signs you in.</p></div>
+    <div><h3>Blocked the first time?</h3><p>The zip is not signed. On Windows, choose More info, then Run anyway. On a Mac, open System Settings, then Privacy &amp; Security, and choose Open Anyway.</p></div>
+  </div>
 </section>
 </main>
 
