@@ -43,7 +43,7 @@ Share the zips from `release/`, not this repo's folder: `.t3-dev` in the repo ho
 
 ## Install from source
 
-You need a Mac or Windows computer, Git, Node.js 24 or later, [pnpm](https://pnpm.io), [uv](https://docs.astral.sh/uv/), and [Tectonic](https://tectonic-typesetting.github.io). Install and sign in to at least one agent CLI: Claude Code, Codex, or Antigravity.
+You need a Mac or Windows computer, Git, Node.js 26 or later, [pnpm](https://pnpm.io), [uv](https://docs.astral.sh/uv/), and [Tectonic](https://tectonic-typesetting.github.io). Install and sign in to at least one agent CLI: Claude Code, Codex, or Antigravity.
 
 On Windows:
 
@@ -51,7 +51,7 @@ On Windows:
 git config --global core.longpaths true
 git clone https://github.com/muhammad-zainal-muttaqin/Research-Orchestrator.git
 cd Research-Orchestrator\t3code
-pnpm install
+pnpm install --ignore-scripts
 cd ..
 .\start.ps1
 ```
@@ -61,13 +61,15 @@ On a Mac:
 ```sh
 git clone https://github.com/muhammad-zainal-muttaqin/Research-Orchestrator.git
 cd Research-Orchestrator/t3code
-pnpm install
+pnpm install --ignore-scripts
 pnpm exec vp run --filter '@t3tools/web' --filter t3 build
 cd ..
 ./Start.command
 ```
 
 The first build takes about a minute.
+
+`--ignore-scripts` keeps T3 Code from adding its Git hook to this repo, which would reject every commit.
 
 If your Claude Code points to another service, `claude-anthropic.json` points it back to Anthropic. In Code mode, use that file in Settings > Providers > Claude, in the launch argument `--settings`.
 

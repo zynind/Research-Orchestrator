@@ -118,7 +118,9 @@ function check(settings: Settings) {
 }
 
 function update(settings: Settings, ref: string) {
-  if (git(["status", "--porcelain", "--", "t3code"]) !== "") {
+  // `pnpm install` rewrites the lockfile each time, and an update takes upstream's version of it anyway.
+  const changes = git(["status", "--porcelain", "-z", "--", "t3code"]).split("\0").map((line) => line.replace(/^.*?t3code\//, ""));
+  if (changes.some((file) => file !== "" && !covers(settings.generated, file))) {
     throw new Error("t3code/ has changes that are not committed. Commit them first, so the update can be undone.");
   }
   const { inCache, fetch } = openCache(settings.repository);
@@ -164,7 +166,7 @@ function update(settings: Settings, ref: string) {
     console.log(`t3code/ now has T3 Code ${next.slice(0, 8)}: ${changed.length} files changed.`);
     if (conflicts.length > 0) console.log(`Resolve the conflict markers in:\n  ${conflicts.map((file) => `t3code/${file}`).join("\n  ")}`);
     console.log(
-      "Then, in t3code: `pnpm install`, `pnpm --filter @t3tools/web run i18n:generate`, and `pnpm exec vp fmt apps/web/src/i18n/translations`.\n" +
+      "Then, in t3code: `pnpm install --ignore-scripts`, `pnpm --filter @t3tools/web run i18n:generate`, and `pnpm exec vp fmt apps/web/src/i18n/translations`.\n" +
         "At the root: `node upstream.ts check` and the tests in README.md.",
     );
   } finally {
