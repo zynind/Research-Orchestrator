@@ -9,10 +9,10 @@ New here? Read the [**docs**](https://zynind.github.io/Research-Orchestrator/doc
 ## Download and open
 
 1. Download the zip for your computer:
-   - [**Windows**](https://github.com/zynind/Research-Orchestrator/releases/latest/download/Research-Orchestrator-win-x64.zip)
-   - [**Mac with an Apple chip**](https://github.com/zynind/Research-Orchestrator/releases/latest/download/Research-Orchestrator-mac-arm64.zip) (M1 or later)
-   - [**Mac with an Intel chip**](https://github.com/zynind/Research-Orchestrator/releases/latest/download/Research-Orchestrator-mac-x64.zip)
-   - [**Linux**](https://github.com/zynind/Research-Orchestrator/releases/latest/download/Research-Orchestrator-linux-x64.zip) (Intel or AMD)
+   - [**Windows**](https://github.com/zynind/Research-Orchestrator/releases/download/newest/Research-Orchestrator-win-x64.zip)
+   - [**Mac with an Apple chip**](https://github.com/zynind/Research-Orchestrator/releases/download/newest/Research-Orchestrator-mac-arm64.zip) (M1 or later)
+   - [**Mac with an Intel chip**](https://github.com/zynind/Research-Orchestrator/releases/download/newest/Research-Orchestrator-mac-x64.zip)
+   - [**Linux**](https://github.com/zynind/Research-Orchestrator/releases/download/newest/Research-Orchestrator-linux-x64.zip) (Intel or AMD)
 2. Extract it. On Windows: right-click the zip > **Extract All**.
 3. Double-click **Open-Windows** or **Open-Mac**. On Linux: right-click **Open-Linux.sh** > **Run as a Program**. The browser opens by itself.
 
