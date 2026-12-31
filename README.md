@@ -118,11 +118,11 @@ Without Undermind, the agents use web search.
 ## Make a release
 
 ```
-git tag v2027.1.1
-git push origin v2027.1.1
+git tag 2027-01-01
+git push origin 2027-01-01
 ```
 
-GitHub then builds the three zips, opens each on a clean computer, and publishes them when that works. To make a zip here: `node scripts/package.ts`; it lands in `release/`. Never share this folder itself: `.t3-dev` holds your credentials. The zips keep their data in `~/.research-orchestrator`.
+The tag is the date; a second release that day ends in `.2`. GitHub then builds the three zips, opens each on a clean computer, and publishes them when that works. To make a zip here: `node scripts/package.ts`; it lands in `release/`. Never share this folder itself: `.t3-dev` holds your credentials. The zips keep their data in `~/.research-orchestrator`.
 
 ## Update T3 Code
 
