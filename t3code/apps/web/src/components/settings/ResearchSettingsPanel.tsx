@@ -30,7 +30,8 @@ import {
   useEnvironmentProvidersIgnoringCheckedAt,
   useEnvironments,
 } from "../../state/environments";
-import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
+import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { TraitsPicker } from "../chat/TraitsPicker";
@@ -67,7 +68,7 @@ export function ResearchSettingsPanel() {
     <SettingsPageContainer>
       {ready ? (
         <>
-          <Agents environmentId={environmentId} environmentLabel={environment.label} />
+          <ResearchAgents environmentId={environmentId} environmentLabel={environment.label} />
           <Models environmentId={environmentId} />
           <Tools environmentId={environmentId} />
         </>
@@ -79,7 +80,8 @@ export function ResearchSettingsPanel() {
   );
 }
 
-function Agents({
+/** The agents research can use: found on the computer, or installed and signed in from here. */
+export function ResearchAgents({
   environmentId,
   environmentLabel,
 }: {
@@ -132,6 +134,9 @@ function Agent({
     (settings) => settings.providerInstances[instanceId],
   );
   const persist = usePersistEnvironmentProviderInstanceMutation(environmentId);
+  const startInstall = useAtomCommand(serverEnvironment.startProviderInstall, {
+    reportFailure: false,
+  });
   const enable = async () => {
     const result = await persist({
       operation: "upsert",
@@ -171,16 +176,22 @@ function Agent({
       title={title}
       description={off ? gt`Not in use.` : gt`Not installed on this computer.`}
       control={
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => {
-            if (off) void enable();
-            else setInstalling(!installing);
-          }}
-        >
-          {off ? <T>Use</T> : <T>Install</T>}
-        </Button>
+        installing && !off ? undefined : (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              if (off) void enable();
+              else {
+                // What goes wrong shows in the section this opens.
+                setInstalling(true);
+                void startInstall({ environmentId, input: { instanceId } });
+              }
+            }}
+          >
+            {off ? <T>Use</T> : <T>Install</T>}
+          </Button>
+        )
       }
     >
       {installing && !off ? (

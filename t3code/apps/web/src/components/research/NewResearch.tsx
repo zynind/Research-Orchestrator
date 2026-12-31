@@ -28,7 +28,14 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { Textarea } from "../ui/textarea";
 import { Switch } from "../ui/switch";
 import { FolderDialog } from "./FolderDialog";
-import { folderKey, modelLabel, RESEARCH_TOOLS, RESEARCH_WORKFLOW } from "./research.logic";
+import { ResearchWelcome } from "./ResearchWelcome";
+import {
+  agentsReady,
+  folderKey,
+  modelLabel,
+  RESEARCH_TOOLS,
+  RESEARCH_WORKFLOW,
+} from "./research.logic";
 import { useAddInstruction } from "./useAddInstruction";
 
 const COLAB = RESEARCH_TOOLS.colab;
@@ -52,15 +59,40 @@ function Row({
   );
 }
 
-export function NewResearch({
-  environmentId,
-  startFolder,
-  onStarted,
-}: {
+interface NewResearchProps {
   readonly environmentId: EnvironmentId;
   readonly startFolder: string;
   readonly onStarted: (runId: string) => void;
-}) {
+}
+
+/** The form, or the welcome on a computer where no agent is signed in yet. */
+export function NewResearch(props: NewResearchProps) {
+  const { environmentId } = props;
+  const settings = useEnvironmentSettings(environmentId);
+  const providers = useEnvironmentProvidersIgnoringCheckedAt().get(environmentId) ?? [];
+  const agents = agentsReady(providers, withWorkflowRoute(settings, providers));
+  const [welcoming, setWelcoming] = useState(false);
+  // Stays after the first sign-in, as a second agent is better.
+  if (agents === "none" && !welcoming) setWelcoming(true);
+  if (agents === "checking" && !welcoming) {
+    return (
+      <p role="status" className="p-6 text-sm text-muted-foreground">
+        <T>Looking for agents on this computer…</T>
+      </p>
+    );
+  }
+  return welcoming || agents === "none" ? (
+    <ResearchWelcome
+      environmentId={environmentId}
+      ready={agents === "ready"}
+      onContinue={() => setWelcoming(false)}
+    />
+  ) : (
+    <NewResearchForm {...props} />
+  );
+}
+
+function NewResearchForm({ environmentId, startFolder, onStarted }: NewResearchProps) {
   const gt = useGT();
   const m = useMessages();
   const id = useId();

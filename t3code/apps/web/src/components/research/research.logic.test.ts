@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  agentsReady,
   agentToFollow,
   agentWork,
   arrangeRuns,
@@ -422,4 +423,16 @@ it("tells of questions and of runs that stopped by themselves", () => {
   expect(kinds("paused", { resumesAt: "soon" })).toEqual([]);
   expect(kinds("completed")).toEqual(["finished"]);
   expect(kinds("cancelled")).toEqual([]);
+});
+
+describe("agentsReady", () => {
+  const provider = (status: string, enabled = true) =>
+    ({ enabled, status, message: null }) as never;
+  const none = { defaultModelSelection: null };
+
+  it("welcomes only once the server has looked and found no agent", () => {
+    expect(agentsReady([], none)).toBe("checking");
+    expect(agentsReady([provider("error"), provider("disabled", false)], none)).toBe("none");
+    expect(agentsReady([], { defaultModelSelection: { model: "m" } as never })).toBe("ready");
+  });
 });

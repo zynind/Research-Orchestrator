@@ -1,3 +1,4 @@
+import { isProviderCheckPending } from "@t3tools/client-runtime/state/provider-instance-display";
 import type { McpServerConfig } from "@t3tools/contracts/agentTools";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ServerProvider } from "@t3tools/contracts/server";
@@ -634,4 +635,19 @@ export function documentsForQuestion(name: string): ReadonlyArray<ResearchDocume
   if (name.startsWith("approve-main") || name.startsWith("decide/")) return ["plan"];
   if (name.startsWith("approve-paper/")) return ["analysis", "literature"];
   return [];
+}
+
+/**
+ * Whether an agent can do the work. While the server still looks for the agents on the computer,
+ * their absence says nothing.
+ */
+export function agentsReady(
+  providers: ReadonlyArray<ServerProvider>,
+  route: { readonly defaultModelSelection: ModelSelection | null },
+): "ready" | "checking" | "none" {
+  if (route.defaultModelSelection !== null) return "ready";
+  return providers.length === 0 ||
+    providers.some((provider) => provider.enabled && isProviderCheckPending(provider))
+    ? "checking"
+    : "none";
 }
