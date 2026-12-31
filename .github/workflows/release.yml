@@ -82,7 +82,7 @@ jobs:
         with:
           name: packages
       - run: |
-          gh release create "$GITHUB_REF_NAME" ./*.zip --repo "$GITHUB_REPOSITORY" --title "Research Orchestrator ${GITHUB_REF_NAME#v}" --notes "Download the zip for your computer, extract it, and double-click **Open-Windows.bat** or **Open-Mac.command**. Nothing else has to be installed.
+          gh release create "$GITHUB_REF_NAME" --latest ./*.zip --repo "$GITHUB_REPOSITORY" --title "Research Orchestrator ${GITHUB_REF_NAME#v}" --notes "Download the zip for your computer, extract it, and double-click **Open-Windows.bat** or **Open-Mac.command**. Nothing else has to be installed.
 
           - Windows: Research-Orchestrator-win-x64.zip
           - Mac with Apple chip (M1 or later): Research-Orchestrator-mac-arm64.zip

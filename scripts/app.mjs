@@ -36,6 +36,10 @@ const env = {
   [pathKey]: [join(root, "tools"), process.env[pathKey], ...extra].filter(Boolean).join(delimiter),
 };
 
+// Started from PowerShell 7, this names modules that the PowerShell in Windows cannot load, and the
+// installer of Claude Code runs in that one. Without it, each finds its own.
+for (const key of Object.keys(env)) if (key.toUpperCase() === "PSMODULEPATH") delete env[key];
+
 const answers = async () => {
   try {
     return (await fetch(url, { signal: AbortSignal.timeout(2_000) })).ok;
