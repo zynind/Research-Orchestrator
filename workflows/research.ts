@@ -200,7 +200,6 @@ const COMPUTE = {
   colab: "Experiments run in Google Colab through the Colab MCP tools (open_colab_browser_connection and those it unlocks), one session at a time.",
 } as const;
 
-/** Waits between looks at a running experiment; the last one repeats. */
 /** The next experiment starts only at a look, so looks stay close together against how long this one takes. */
 const pause = (look: number) =>
   look <= 2 ? "5 seconds" : look <= 6 ? "15 seconds" : look <= 15 ? "1 minute" : look <= 30 ? "2 minutes" : "5 minutes";
@@ -408,17 +407,23 @@ workflow(
     ) {
       yield* step(
         `${base}/${attempt}/start`,
-        { returns: Schema.Void, retry: { times: 2 } },
+        {
+          returns: Schema.Void,
+          // Copying to a remote machine waits out a lost connection for some 20 minutes.
+          retry: compute.kind === "ssh" ? { times: 8, schedule: Schedule.exponential("5 seconds") } : { times: 2 },
+        },
         run(() => lib.launch(project, compute, experiment, attempt, fresh)),
       );
       let state: typeof RunState.Type = { status: "running", detail: "" };
+      let unreachable = 0;
       for (let look = 1; state.status === "running"; look++) {
         yield* sleep(`${base}/${attempt}/wait/${look}`, pause(look));
         state = yield* step(
           `${base}/${attempt}/look/${look}`,
           { returns: RunState, retry: { times: 5, schedule: Schedule.exponential("2 seconds") } },
-          run(() => lib.poll(project, compute, experiment.id)),
+          run(() => lib.poll(project, compute, experiment.id, unreachable)),
         );
+        unreachable = state.status === "running" && state.detail !== "" ? unreachable + 1 : 0;
       }
       return state;
     });

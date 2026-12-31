@@ -320,3 +320,47 @@ test("ssh: a machine that cannot be reached is reported", async () => {
   const compute = { kind: "ssh", command: ["false"], dir: "/workspace" } as const;
   assert.match((await lib.probe(project(), compute))[0]!, /Could not connect/);
 });
+
+test("ssh: a run goes on while the machine does not answer, but not for ever", async () => {
+  const away = { kind: "ssh", command: ["false"], dir: "/workspace" } as const;
+  assert.deepEqual(await lib.poll(project(), away, "main"), {
+    status: "running",
+    detail: "The remote machine does not answer.",
+  });
+  await assert.rejects(lib.poll(project(), away, "main", 30), /does not answer/);
+});
+
+test("local: a run that is alive after the computer slept is not lost", { concurrency: true }, async () => {
+  const dir = project();
+  const at = join(dir, ".research/runs/slept");
+  mkdirSync(at);
+  const beat = (heartbeat: number) =>
+    writeFileSync(join(at, "status.json"), JSON.stringify({ attempt: 1, status: "running", heartbeat }));
+  beat(Date.now() - 3_600_000);
+  setTimeout(() => beat(Date.now()), 5_000);
+  assert.equal((await lib.poll(dir, local, "slept")).status, "running");
+});
+
+test("local: no experiment starts on a full disk", async () => {
+  const dir = project();
+  await assert.rejects(
+    lib.launch(dir, local, { id: "a", command: "node -v", maxHours: 1 }, 1, false, Infinity),
+    /almost full/,
+  );
+  assert.equal(existsSync(join(dir, ".research/runs/a/status.json")), false);
+});
+
+test("only the end of a log is read, and no Python environment counts as the study's code", () => {
+  const dir = project();
+  const at = join(dir, ".research/runs/long");
+  mkdirSync(at);
+  writeFileSync(join(at, "log.txt"), `${"é".repeat(20_000)}the end`);
+  const { detail } = lib.outcome(dir, "long", 1);
+  assert.ok(detail.endsWith("the end") && detail.length < 4_100);
+  mkdirSync(join(dir, "myenv"));
+  writeFileSync(join(dir, "train.py"), "1");
+  const { version } = lib.codeState(dir);
+  writeFileSync(join(dir, "myenv/pyvenv.cfg"), "");
+  writeFileSync(join(dir, "myenv/site.py"), "1");
+  assert.equal(lib.codeState(dir).version, version);
+});

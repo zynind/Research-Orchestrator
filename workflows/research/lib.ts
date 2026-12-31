@@ -1,11 +1,15 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  closeSync,
   copyFileSync,
   existsSync,
+  fstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   renameSync,
   rmSync,
   statfsSync,
@@ -36,6 +40,14 @@ export type RunState = {
 /** A run without a heartbeat for this long died with its machine or its session. */
 const LOST_MS = 180_000;
 const LOG_TAIL = 4_000;
+/** A computer that wakes from sleep needs this long until a run that is alive says so again. */
+const WAKE_MS = 20_000;
+/** With less free space an experiment fails halfway, and the app can no longer save its own state. */
+const FREE_BYTES = 1e9;
+/** How many looks in a row a remote machine may not answer, which takes over an hour, before the study pauses. */
+const UNREACHABLE = 30;
+/** A copy to or from a remote machine that moves nothing for this long has lost its connection. */
+const STALLED_MS = 180_000;
 /** How long a running experiment may take to notice that it has to stop. */
 const STOP_MS = 4_000;
 
@@ -50,8 +62,19 @@ const readJson = (path: string) => {
     return null;
   }
 };
-const tail = (path: string) =>
-  existsSync(path) ? readFileSync(path, "utf8").slice(-LOG_TAIL) : "";
+/** The end of a file, without reading the rest: a log can be larger than memory. */
+const tail = (path: string) => {
+  if (!existsSync(path)) return "";
+  const file = openSync(path, "r");
+  try {
+    const { size } = fstatSync(file);
+    const end = Buffer.alloc(Math.min(size, 4 * LOG_TAIL));
+    readSync(file, end, 0, end.length, size - end.length);
+    return end.toString("utf8").slice(-LOG_TAIL);
+  } finally {
+    closeSync(file);
+  }
+};
 
 export function exec(
   command: string,
@@ -87,13 +110,24 @@ function pipe(
       child.stderr.on("data", (chunk) => (errors += chunk));
       child.on("error", reject);
     }
+    let last = Date.now();
+    source.stdout.on("data", () => (last = Date.now()));
     source.stdout.pipe(sink.stdin);
     sink.stdin.on("error", () => {});
+    sink.stdin.on("drain", () => (last = Date.now()));
+    const watch = setInterval(() => {
+      if (Date.now() - last < STALLED_MS) return;
+      errors += "\nThe connection stalled.";
+      source.kill();
+      sink.kill();
+    }, 5_000);
     const code = (child: typeof source) =>
       new Promise<number>((done) => child.on("close", (value) => done(value ?? -1)));
-    void Promise.all([code(source), code(sink)]).then((codes) =>
-      codes.every((value) => value === 0) ? resolve() : reject(new Error(errors.slice(-2_000))),
-    );
+    void Promise.all([code(source), code(sink)]).then((codes) => {
+      clearInterval(watch);
+      if (codes.every((value) => value === 0)) resolve();
+      else reject(new Error(errors.slice(-2_000)));
+    });
   });
 }
 
@@ -164,7 +198,10 @@ const SKIPPED = new Set([".git", ".research", ".venv", "node_modules", "__pycach
 const sha256 = (content: string | Buffer) => createHash("sha256").update(content).digest("hex");
 
 function filesIn(root: string, folder = root): ReadonlyArray<string> {
-  return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
+  const entries = readdirSync(folder, { withFileTypes: true });
+  // A Python environment, whatever its name: thousands of files that nobody here wrote.
+  if (entries.some(({ name }) => name === "pyvenv.cfg" || name === "conda-meta")) return [];
+  return entries.flatMap((entry) => {
     if (SKIPPED.has(entry.name)) return [];
     const path = join(folder, entry.name);
     return entry.isDirectory() ? filesIn(root, path) : [relative(root, path)];
@@ -372,6 +409,7 @@ export async function launch(
   experiment: Experiment,
   attempt: number,
   fresh = false,
+  freeBytes = FREE_BYTES,
 ): Promise<void> {
   const dir = runDir(project, experiment.id);
   mkdirSync(dir, { recursive: true });
@@ -416,6 +454,9 @@ export async function launch(
   }
   const last = readJson(join(dir, "status.json"));
   if (last?.attempt === attempt) return;
+  const disk = statfsSync(project);
+  if (disk.bavail * disk.bsize < freeBytes)
+    throw new Error("The disk of the research folder is almost full. Free some space, then resume.");
   // One that only seemed lost, such as after the computer slept, must not run beside the next.
   if (last?.status === "running") {
     writeFileSync(join(dir, "stop"), String(last.attempt));
@@ -468,7 +509,13 @@ export function outcome(project: string, id: string, exitCode: number, timedOut 
   return { status: "succeeded", detail: "", metrics: sha256(readFileSync(join(dir, "metrics.json"))) };
 }
 
-export async function poll(project: string, compute: Compute, id: string): Promise<RunState> {
+/** How a run stands. `unreachable` counts the looks before this one that the remote machine did not answer. */
+export async function poll(
+  project: string,
+  compute: Compute,
+  id: string,
+  unreachable = 0,
+): Promise<RunState> {
   const dir = runDir(project, id);
   if (compute.kind === "ssh") {
     const at = `.research/runs/${id}`;
@@ -477,8 +524,13 @@ export async function poll(project: string, compute: Compute, id: string): Promi
       compute,
       `cd ${root} && if [ -f ${at}/exit ]; then echo "@@ended $(cat ${at}/exit)"; else echo "@@running $(( $(date +%s) - $(cat ${at}/heartbeat) ))"; tail -c ${LOG_TAIL} ${at}/log.txt 2>/dev/null; fi; true`,
     );
+    // The run goes on there while the network or this computer is away.
+    const away = (why: string): RunState => {
+      if (unreachable >= UNREACHABLE) throw new Error(`The remote machine does not answer. ${why}`);
+      return { status: "running", detail: "The remote machine does not answer." };
+    };
     const { code, output } = await exec(command, args);
-    if (code !== 0) throw new Error(output.slice(-2_000));
+    if (code !== 0) return away(output.slice(-2_000));
     const answer = /@@(ended|running) (-?\d+)\r?\n?([\s\S]*)/.exec(output);
     if (answer === null) throw new Error(`Unexpected answer from the remote machine: ${output.slice(-500)}`);
     const [, state, number, log] = answer;
@@ -489,16 +541,25 @@ export async function poll(project: string, compute: Compute, id: string): Promi
         ? { status: "lost", detail: "The remote process stopped without a result." }
         : { status: "running", detail: "" };
     }
-    await pipe(
-      remote(compute, `cd ${root} && tar -czf - --exclude=checkpoints ${at}`),
-      ["tar", ["-xzf", "-"]],
-      project,
-    );
+    try {
+      await pipe(
+        remote(compute, `cd ${root} && tar -czf - --exclude=checkpoints ${at}`),
+        ["tar", ["-xzf", "-"]],
+        project,
+      );
+    } catch (error) {
+      return away(String(error));
+    }
     return outcome(project, id, Number(number), Number(number) === 124);
   }
-  const status = readJson(join(dir, "status.json"));
+  let status = readJson(join(dir, "status.json"));
+  const silent = () => status !== null && status.status !== "ended" && Date.now() - status.heartbeat > LOST_MS;
+  if (silent()) {
+    await sleep(WAKE_MS);
+    status = readJson(join(dir, "status.json")) ?? status;
+  }
   if (status?.status === "ended") return outcome(project, id, status.exitCode, status.timedOut);
-  return status !== null && Date.now() - status.heartbeat > LOST_MS
+  return silent()
     ? { status: "lost", detail: "The process stopped without a result." }
     : { status: "running", detail: "" };
 }

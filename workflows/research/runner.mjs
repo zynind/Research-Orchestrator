@@ -40,10 +40,29 @@ const kill = () => {
   } else process.kill(-child.pid, "SIGKILL");
 };
 let timedOut = false;
+// The app keeps the computer awake for its agents, but not for an experiment. This ends with the runner.
+const awake = setTimeout(() => {
+  const own = String(process.pid);
+  const [command, args] =
+    process.platform === "win32"
+      ? [
+          join(process.env.SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe"),
+          [
+            "-NoProfile", "-NonInteractive", "-Command",
+            `$t = Add-Type -Name Power -Namespace Research -PassThru -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);'; [void]$t::SetThreadExecutionState([uint32]2147483649); Wait-Process -Id ${own}`,
+          ],
+        ]
+      : process.platform === "darwin"
+        ? ["caffeinate", ["-i", "-w", own]]
+        : ["systemd-inhibit", ["--what=sleep", "--who=Research Orchestrator", "--why=An experiment is running", "--mode=block", "sh", "-c", `while kill -0 ${own} 2>/dev/null; do sleep 5; done`]];
+  // A computer without the program sleeps as it is set to.
+  spawn(command, args, { stdio: "ignore", windowsHide: true }).on("error", () => {}).unref();
+}, 30_000);
 const limit = setTimeout(() => {
   timedOut = true;
   kill();
-}, spec.maxHours * 3_600_000);
+  // A timer holds at most 24 days, and one for longer would end at once.
+}, Math.min(spec.maxHours * 3_600_000, 2 ** 31 - 1));
 
 // The coordinator asks for the end of one attempt by writing its number.
 const asked = setInterval(() => {
@@ -58,6 +77,7 @@ const end = (exitCode) => {
   clearInterval(beat);
   clearInterval(asked);
   clearTimeout(limit);
+  clearTimeout(awake);
   report({ status: "ended", exitCode, timedOut });
 };
 child.on("error", () => end(-1));
