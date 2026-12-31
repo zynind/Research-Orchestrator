@@ -3,13 +3,13 @@ import "./relay.js";
 // The zip for this computer comes first. A browser does not say which chip a Mac has.
 const agent = navigator.userAgent;
 const phone = /Android|iPhone|iPad/.test(agent) || (/Mac/.test(agent) && navigator.maxTouchPoints > 1);
-const os = phone ? "" : /Mac/.test(agent) ? "mac" : /Windows/.test(agent) ? "win" : "";
+const os = phone ? "" : /Mac/.test(agent) ? "mac" : /Windows/.test(agent) ? "win" : /Linux/.test(agent) ? "linux" : "";
 const [hero, closing] = document.querySelectorAll("[data-downloads]");
 const main = hero.querySelector(`[data-os="${os || "win"}"]`);
 hero.querySelector(".dl-btn--main").classList.remove("dl-btn--main");
 main.classList.add("dl-btn--main");
 hero.prepend(main);
-if (os) main.querySelector("span").textContent = `Download for ${os === "mac" ? "Mac" : "Windows"}`;
+if (os) main.querySelector("span").textContent = `Download for ${{ mac: "Mac", win: "Windows", linux: "Linux" }[os]}`;
 closing.append(...[...hero.querySelectorAll("[data-os]")].map((link) => link.cloneNode(true)));
 
 const nav = document.querySelector(".nav");

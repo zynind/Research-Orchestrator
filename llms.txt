@@ -1,6 +1,6 @@
 # Research Orchestrator
 
-> A free app for Windows and Mac that turns a research plan into a paper. Claude, GPT, and Gemini agents design the study, write the code, run the experiments, analyze the results, and write the paper in LaTeX and PDF, and they review each other's work. It runs on the user's own computer with the user's own subscriptions.
+> A free app for Windows, Mac, and Linux that turns a research plan into a paper. Claude, GPT, and Gemini agents design the study, write the code, run the experiments, analyze the results, and write the paper in LaTeX and PDF, and they review each other's work. It runs on the user's own computer with the user's own subscriptions.
 
 - Input: one folder that holds a research plan (.docx, .pdf, .md, .txt, or .tex) and the data.
 - The person approves the design, the pilot, and the paper draft, unless they turn that off.
@@ -22,6 +22,7 @@
 - [Windows](https://github.com/zynind/Research-Orchestrator/releases/latest/download/Research-Orchestrator-win-x64.zip)
 - [Mac with an Apple chip](https://github.com/zynind/Research-Orchestrator/releases/latest/download/Research-Orchestrator-mac-arm64.zip)
 - [Mac with an Intel chip](https://github.com/zynind/Research-Orchestrator/releases/latest/download/Research-Orchestrator-mac-x64.zip)
+- [Linux (Intel or AMD)](https://github.com/zynind/Research-Orchestrator/releases/latest/download/Research-Orchestrator-linux-x64.zip)
 
 ## Optional
 
