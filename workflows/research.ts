@@ -201,7 +201,9 @@ const COMPUTE = {
 } as const;
 
 /** Waits between looks at a running experiment; the last one repeats. */
-const POLLS = ["5 seconds", "15 seconds", "30 seconds", "1 minute", "2 minutes", "5 minutes", "10 minutes"];
+/** The next experiment starts only at a look, so looks stay close together against how long this one takes. */
+const pause = (look: number) =>
+  look <= 2 ? "5 seconds" : look <= 6 ? "15 seconds" : look <= 15 ? "1 minute" : look <= 30 ? "2 minutes" : "5 minutes";
 const FIXES = 2;
 /** The most ideas a search tries, and the most further analyses of finished runs. */
 const IDEAS = 8;
@@ -411,7 +413,7 @@ workflow(
       );
       let state: typeof RunState.Type = { status: "running", detail: "" };
       for (let look = 1; state.status === "running"; look++) {
-        yield* sleep(`${base}/${attempt}/wait/${look}`, POLLS[Math.min(look, POLLS.length) - 1]!);
+        yield* sleep(`${base}/${attempt}/wait/${look}`, pause(look));
         state = yield* step(
           `${base}/${attempt}/look/${look}`,
           { returns: RunState, retry: { times: 5, schedule: Schedule.exponential("2 seconds") } },

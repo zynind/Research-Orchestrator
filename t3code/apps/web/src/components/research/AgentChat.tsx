@@ -1,4 +1,4 @@
-import type { WorkflowRunNode } from "@t3tools/client-runtime/workflows";
+import { workflowRunState, type WorkflowRunNode } from "@t3tools/client-runtime/workflows";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { WorkflowStep, WorkflowTurn } from "@t3tools/contracts/workflow";
 import { T, useGT } from "gt-react";
@@ -19,11 +19,12 @@ import {
   RESEARCH_STAGES,
   researchTeams,
   stageOfStep,
+  workAtHand,
   type ResearchAgent,
 } from "./research.logic";
 import { useStageLabels } from "./useStageLabels";
 import { StudyStatus } from "./StudyStatus";
-import { WorkingIcon } from "./Working";
+import { Elapsed, WorkingIcon } from "./Working";
 
 /** A piece of work in words. `role` is its step without the review round; `part` names one part. */
 export function useWorkName() {
@@ -135,6 +136,9 @@ export function AgentChat({
       ),
     };
   });
+  // The program runs the experiments, so no agent is at work then.
+  const work = workAtHand(node.run, steps, workflowRunState(node).tone === "working");
+  const experiment = work?.role.startsWith("run/") && !work.review ? work : null;
   // Nobody works on a study that ended, so its chat is the one for questions.
   const following = node.run.endedAt === null ? agentToFollow(steps) : ASK;
   const open = teams.length === 0 ? null : (pinned ?? following);
@@ -143,11 +147,11 @@ export function AgentChat({
     .find(({ threadId }) => threadId === open);
   // Picking the agent that is followed anyway goes back to following.
   const pick = (threadId: string) => onPin(threadId === following ? null : threadId);
-  const row = (agent: ResearchAgent, name: string) => (
+  const row = (agent: ResearchAgent, name: string, working: boolean) => (
     <button
       type="button"
       aria-current={agent === shown ? "true" : undefined}
-      className={rowClass(agent === shown)}
+      className={cn(rowClass(agent === shown), working && "font-medium text-info-foreground")}
       onClick={() => pick(agent.threadId)}
     >
       <AgentIcon
@@ -157,7 +161,7 @@ export function AgentChat({
         }
       />
       <span className="min-w-0 flex-1 truncate">{name}</span>
-      {agent.working ? <WorkingIcon /> : null}
+      {working ? <WorkingIcon /> : null}
     </button>
   );
   const choices = [
@@ -199,7 +203,8 @@ export function AgentChat({
             </button>
             {RESEARCH_STAGES.map((stage) => {
               const group = teams.filter((team) => team.stage === stage);
-              if (group.length === 0) return null;
+              const running = stage === "experiments" ? experiment : null;
+              if (group.length === 0 && running === null) return null;
               return (
                 <section key={stage} aria-label={stages[stage]}>
                   <h2 className="px-2 pb-1 text-xs text-muted-foreground">{stages[stage]}</h2>
@@ -212,7 +217,14 @@ export function AgentChat({
                       return (
                         <li key={lead.threadId}>
                           <div className="flex items-center gap-0.5">
-                            {row(lead, name)}
+                            {/* A reviewer at work is not hidden by closing its group. */}
+                            {row(
+                              lead,
+                              name,
+                              members.some(
+                                (agent) => agent.working && (agent === lead || !expanded),
+                              ),
+                            )}
                             {helpers.length === 0 ? null : (
                               <Button
                                 variant="ghost-muted"
@@ -243,7 +255,7 @@ export function AgentChat({
                                       className="absolute inset-y-0 start-4 border-s border-muted-foreground/40"
                                     />
                                   )}
-                                  {row(helper, helperNames[at] ?? "")}
+                                  {row(helper, helperNames[at] ?? "", helper.working)}
                                 </li>
                               ))}
                             </ul>
@@ -251,6 +263,21 @@ export function AgentChat({
                         </li>
                       );
                     })}
+                    {running === null ? null : (
+                      <li className="flex">
+                        <button
+                          type="button"
+                          className={cn(rowClass(false), "font-medium text-info-foreground")}
+                          onClick={onExperiments}
+                        >
+                          <WorkingIcon />
+                          <span className="min-w-0 flex-1 truncate">{nameOf(running)}</span>
+                          <span className="shrink-0 text-xs">
+                            <Elapsed environmentId={environmentId} since={running.since} />
+                          </span>
+                        </button>
+                      </li>
+                    )}
                   </ul>
                 </section>
               );

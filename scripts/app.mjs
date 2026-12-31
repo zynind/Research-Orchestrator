@@ -155,9 +155,7 @@ if (option("build-only")) {
     new Promise((resolve) => {
       closing = true;
       child.on("exit", resolve);
-      // Windows leaves the programs of a stopped program running, and they hold files of the app.
-      if (windows) spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
-      else child.kill("SIGTERM");
+      void updates.stopApp(child.pid);
     });
   await updates
     ?.serveUpdates({

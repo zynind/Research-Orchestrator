@@ -9,6 +9,7 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const [zip, shots] = process.argv.slice(2, 4).map((path) => resolve(path));
@@ -52,6 +53,39 @@ if (existsSync(own)) {
     response.end(JSON.stringify({ tag_name: version, assets: [{ name, size, digest, browser_download_url: `http://127.0.0.1:${releases.address().port}/zip` }] }));
   });
   await new Promise((done) => releases.listen(0, "127.0.0.1", done));
+}
+
+// An experiment that outlives the update, as the workflow starts one: from the app's own programs, by a
+// process that is then stopped as the app is. It imports a module only at the end, after the update.
+const runs = join(work, "runs");
+let experiment;
+if (releases) {
+  mkdirSync(runs);
+  const go = join(work, "go");
+  writeFileSync(join(work, "long.py"), `import os, time\nwhile not os.path.exists(${JSON.stringify(go)}): time.sleep(0.5)\nimport sqlite3, json\nopen(${JSON.stringify(join(runs, "done.txt"))}, "w").write("done")\n`);
+  writeFileSync(join(runs, "spec.json"), JSON.stringify({
+    command: `"${tool("uv")}" run --offline --no-project --python-preference only-managed python long.py`, cwd: work, runDir: runs, attempt: 1, maxHours: 1,
+  }));
+  const starter = `const { spawn } = require("node:child_process");
+    spawn(process.execPath, [${JSON.stringify(join(app, "workflows/research/runner.mjs"))}, ${JSON.stringify(join(runs, "spec.json"))}], { detached: true, stdio: "ignore" }).unref();
+    const other = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+    console.log(other.pid); setInterval(() => {}, 1000); process.on("SIGTERM", () => { other.kill(); process.exit(); });`;
+  const parent = spawn(tool("node"), ["-e", starter], { env: { ...process.env, UV_PYTHON_INSTALL_DIR: join(app, "tools/python") }, stdio: ["ignore", "pipe", "inherit"] });
+  const other = Number(await new Promise((done) => parent.stdout.once("data", done)));
+  const status = () => (existsSync(join(runs, "status.json")) ? JSON.parse(readFileSync(join(runs, "status.json"), "utf8")) : {});
+  while (status().status !== "running") await sleep(200);
+  await sleep(3_000);
+  const { stopApp } = await import(pathToFileURL(join(app, "scripts/update.mjs")));
+  await stopApp(parent.pid);
+  await sleep(2_000);
+  assert.throws(() => process.kill(other, 0), "The app's other programs are stopped");
+  experiment = async () => {
+    assert.equal(status().status, "running", "The experiment ran through the update");
+    writeFileSync(go, "");
+    for (let waited = 0; status().status === "running" && waited < 60; waited++) await sleep(500);
+    assert.deepEqual([status().status, status().exitCode, existsSync(join(runs, "done.txt"))], ["ended", 0, true]);
+    console.log("An experiment ran on through the update.");
+  };
 }
 
 let log = "";
@@ -128,6 +162,10 @@ try {
     assert.equal(JSON.parse(readFileSync(own, "utf8")).version, released, "The new version is in place");
     assert.equal(readFileSync(join(app, "my-notes.txt"), "utf8"), "mine", "A person's own file stays");
     await page.screenshot({ path: join(shots, "5-updated.png") });
+    await page.goto(new URL("/settings/research", page.url()).href);
+    await page.getByText(released, { exact: false }).first().waitFor({ timeout: 30_000 });
+    await page.screenshot({ path: join(shots, "6-version.png") });
+    await experiment();
     console.log(`Updated and open again after ${Math.round((Date.now() - from) / 1000)} seconds.`);
   }
   assert.deepEqual(errors, []);

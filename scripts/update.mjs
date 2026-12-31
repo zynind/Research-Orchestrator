@@ -2,10 +2,10 @@
 // Run by itself, it swaps the folders once the app has closed: node update.mjs <folder> <process id>
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { copyFileSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -17,6 +17,17 @@ const node = windows ? "node.exe" : "node";
 /** Everything about an update under way is here, on the same disk, so that a swap is only a rename. */
 const staging = (root) => join(root, ".update");
 
+/** Removes what updates left behind, apart from programs that an experiment still uses. */
+function clean(root) {
+  if (!existsSync(staging(root))) return;
+  for (const name of readdirSync(staging(root)))
+    try {
+      rmSync(join(staging(root), name), { recursive: true, force: true, maxRetries: 5 });
+    } catch {
+      // The next start or update tries again.
+    }
+}
+
 async function newest(target) {
   const response = await fetch(LATEST, { headers: { "User-Agent": NAME }, signal: AbortSignal.timeout(20_000) });
   if (!response.ok) throw new Error(`GitHub answered ${response.status}.`);
@@ -27,8 +38,8 @@ async function newest(target) {
 
 async function download({ url, size, digest }, root, onPercent) {
   const folder = staging(root);
-  rmSync(folder, { recursive: true, force: true });
-  mkdirSync(folder);
+  clean(root);
+  mkdirSync(folder, { recursive: true });
   const zip = join(folder, "new.zip");
   const response = await fetch(url, { headers: { "User-Agent": NAME } });
   if (!response.ok) throw new Error(`The download answered ${response.status}.`);
@@ -116,7 +127,7 @@ export async function serveUpdates({ root, file, origins, close }) {
   server.unref();
   writeFileSync(file, JSON.stringify({ url: `http://127.0.0.1:${server.address().port}`, token }));
   // What an update left behind. Its folder is large, so this does not hold up the start.
-  if (existsSync(staging(root))) setTimeout(() => rmSync(staging(root), { recursive: true, force: true, maxRetries: 5 }), 30_000).unref();
+  setTimeout(() => state.step === "idle" && clean(root), 30_000).unref();
 }
 
 /** Whether an update just opened the app again: its page is still open. */
@@ -127,42 +138,72 @@ export function afterUpdate(root) {
   return found;
 }
 
-/** Puts the new version in place, or leaves everything as it was. */
+/** Puts the new version in place, or leaves everything as it was. An experiment may be running meanwhile. */
 async function swap(root) {
   const fresh = join(staging(root), NAME);
-  const old = join(staging(root), "old");
+  const old = join(staging(root), `old-${Date.now()}`);
   mkdirSync(old, { recursive: true });
+  const moved = [];
   // A virus scanner or a program that is still closing may hold a file for a moment.
-  const move = async (from, to) => {
+  const move = async (from, to, attempts = 40) => {
     for (let attempt = 1; ; attempt++) {
       try {
-        return renameSync(from, to);
+        renameSync(from, to);
+        return moved.push([to, from]);
       } catch (error) {
-        if (attempt === 40) throw error;
+        if (attempt === attempts) throw error;
         await sleep(500);
       }
     }
   };
-  const moved = [];
+  const folder = (path) => existsSync(path) && statSync(path).isDirectory();
+  const replace = async (path) => {
+    const [from, to, aside] = [join(fresh, path), join(root, path), join(old, path)];
+    // Studies run with the Python they were made with, and one that runs still reads its files.
+    if (dirname(path) === join("tools", "python") && existsSync(to)) return;
+    // Windows moves a program that runs, but not a folder that holds one.
+    const apart = path === "tools" || path === join("tools", "python");
+    if (existsSync(to)) {
+      const whole = !apart && (await move(to, aside, folder(to) ? 6 : 40).then(() => true, (error) => {
+        if (!folder(to) || !folder(from)) throw error;
+        return false;
+      }));
+      if (!whole) {
+        mkdirSync(aside, { recursive: true });
+        const names = readdirSync(from);
+        if (path !== join("tools", "python"))
+          for (const name of readdirSync(to)) if (!names.includes(name)) await move(join(to, name), join(aside, name));
+        for (const name of names) await replace(join(path, name));
+        return;
+      }
+    }
+    await move(from, to);
+  };
   try {
     // Only what a package holds. Anything a person put in the folder stays where it is.
-    for (const name of readdirSync(fresh)) {
-      if (existsSync(join(root, name))) {
-        await move(join(root, name), join(old, name));
-        moved.push([join(old, name), join(root, name)]);
-      }
-      await move(join(fresh, name), join(root, name));
-      moved.push([join(root, name), join(fresh, name)]);
-    }
+    for (const name of readdirSync(fresh)) await replace(name);
   } catch (error) {
-    for (const [from, to] of moved.reverse()) await move(from, to);
+    for (const [from, to] of [...moved].reverse()) await move(from, to);
     throw error;
   }
-  // The environments of earlier studies use the Python they were made with.
-  const pythons = join(old, "tools/python");
-  if (existsSync(pythons))
-    for (const name of readdirSync(pythons))
-      if (!existsSync(join(root, "tools/python", name))) renameSync(join(pythons, name), join(root, "tools/python", name));
+}
+
+/** Stops the app with the programs it started, except the experiments: the app finds those again. */
+export async function stopApp(pid) {
+  if (!windows) return process.kill(pid, "SIGTERM");
+  // Windows leaves the programs of a stopped program running, and they hold files of the app.
+  const shell = join(process.env.SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe");
+  const { stdout } = spawnSync(
+    shell,
+    ["-NoProfile", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, [int]($_.CommandLine -like '*runner.mjs*') }"],
+    { encoding: "utf8", windowsHide: true },
+  );
+  const all = (stdout ?? "").split(/\r?\n/).map((line) => line.split(" ").map(Number)).filter((line) => line.length === 3);
+  const stop = [pid];
+  for (const parent of stop)
+    for (const [child, of, experiment] of all)
+      if (of === parent && !experiment && child !== process.pid && !stop.includes(child)) stop.push(child);
+  spawnSync("taskkill", [...stop.flatMap((each) => ["/pid", String(each)]), "/F"], { stdio: "ignore", windowsHide: true });
 }
 
 /** Closing its window stops the app, so it gets one. Each Linux desktop has its own terminal. */

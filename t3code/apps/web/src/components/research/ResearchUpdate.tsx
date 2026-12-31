@@ -1,15 +1,14 @@
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
 import { ArrowUpCircleIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
+import { SettingsRow } from "../settings/settingsLayout";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { toastManager } from "../ui/toast";
-import { isNewerRelease, workAtHand } from "./research.logic";
-import { useResearchEnvironmentId, useResearchRuns } from "./useResearchRuns";
+import { isNewerRelease } from "./research.logic";
 
 const CHECK_MS = 60 * 60_000;
 
@@ -70,33 +69,52 @@ function useUpdate() {
   return { update, send };
 }
 
+/** The installed version, and whether it is the newest. The app run from the repo has none. */
+export function VersionRow() {
+  const gt = useGT();
+  const { update } = useUpdate();
+  if (update === null) return null;
+  const { version, latest } = update;
+  return (
+    <SettingsRow
+      title={gt`Version`}
+      control={
+        <span className="text-sm tabular-nums">
+          {version}
+          {latest === null ? null : (
+            <span className="ms-2 text-muted-foreground">
+              {isNewerRelease(latest, version)
+                ? gt`Version ${{ version: latest }} is available`
+                : gt`Up to date`}
+            </span>
+          )}
+        </span>
+      }
+    />
+  );
+}
+
 /** Tells the person once about each new version, and installs it from a button in the sidebar. */
 export function ResearchUpdate() {
   const { update, send } = useUpdate();
-  const environmentId = useResearchEnvironmentId();
   return update === null || update.latest === null ? null : isNewerRelease(
       update.latest,
       update.version,
     ) ? (
-    <UpdateButton environmentId={environmentId} update={update} send={send} />
+    <UpdateButton update={update} send={send} />
   ) : null;
 }
 
 function UpdateButton({
-  environmentId,
   update,
   send,
 }: {
-  readonly environmentId: EnvironmentId | null;
   readonly update: Update;
   readonly send: (path: "/download" | "/restart") => Promise<void>;
 }) {
   const gt = useGT();
   const [told, setTold] = useLocalStorage("research:update-told", "", Schema.String);
   const [open, setOpen] = useState(false);
-  const { nodes } = useResearchRuns(environmentId);
-  // It holds files of the app, which then cannot be replaced.
-  const experiment = nodes.some(({ run }) => workAtHand(run, [], false) !== null);
   const version = update.latest ?? "";
   const percent = update.percent ?? 0;
   const title = gt`Version ${{ version }} is available`;
@@ -129,52 +147,43 @@ function UpdateButton({
   }, [told, version, setTold, title, show]);
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={<Button size="sm" variant="outline" className="mx-(--sidebar-row-content-inset)" />}
-      >
+      <PopoverTrigger render={<Button size="sm" variant="outline" className="w-full" />}>
         <ArrowUpCircleIcon />
         <span className="tabular-nums">{label}</span>
       </PopoverTrigger>
-      <PopoverPopup side="top" align="start" className="w-72">
+      <PopoverPopup side="top" align="start" className="w-(--anchor-width)">
         <div className="space-y-3">
-          <PopoverTitle>{title}</PopoverTitle>
+          <PopoverTitle>{gt`Version ${{ version }}`}</PopoverTitle>
           {update.step === "failed" ? (
             <p role="alert" className="text-sm text-destructive-foreground">
               <T>The update did not work. Try again, or install the zip yourself.</T>
             </p>
           ) : (
-            <p className="text-sm text-muted-foreground">
-              {update.step === "ready" && experiment ? (
-                <T>You can restart when the running experiment has ended.</T>
-              ) : (
-                stays
-              )}
-            </p>
+            <p className="text-sm text-muted-foreground">{stays}</p>
           )}
-          <div className="flex gap-2">
-            {update.step === "ready" || update.step === "restarting" ? (
-              <Button
-                size="sm"
-                disabled={experiment || update.step === "restarting"}
-                onClick={() => void send("/restart")}
-              >
-                {label}
-              </Button>
-            ) : (
-              <Button
-                size="sm"
-                disabled={update.step === "downloading"}
-                onClick={() => void send("/download")}
-              >
-                {update.step === "downloading" ? label : show}
-              </Button>
-            )}
-            {update.step === "failed" && update.url !== null ? (
-              <Button size="sm" variant="outline" render={<a href={update.url} />}>
-                <T>Download zip</T>
-              </Button>
-            ) : null}
-          </div>
+          {/* The button in the sidebar shows how far the download is. */}
+          {update.step === "downloading" ? null : (
+            <div className="flex flex-col gap-2">
+              {update.step === "ready" || update.step === "restarting" ? (
+                <Button
+                  size="sm"
+                  disabled={update.step === "restarting"}
+                  onClick={() => void send("/restart")}
+                >
+                  {label}
+                </Button>
+              ) : (
+                <Button size="sm" onClick={() => void send("/download")}>
+                  {show}
+                </Button>
+              )}
+              {update.step === "failed" && update.url !== null ? (
+                <Button size="sm" variant="outline" render={<a href={update.url} />}>
+                  <T>Download zip</T>
+                </Button>
+              ) : null}
+            </div>
+          )}
         </div>
       </PopoverPopup>
     </Popover>

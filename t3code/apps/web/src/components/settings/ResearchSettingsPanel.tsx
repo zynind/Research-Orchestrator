@@ -36,6 +36,7 @@ import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { TraitsPicker } from "../chat/TraitsPicker";
 import { RESEARCH_TOOLS } from "../research/research.logic";
+import { VersionRow } from "../research/ResearchUpdate";
 import { useResearchEnvironmentId } from "../research/useResearchRuns";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -486,6 +487,7 @@ function Preferences() {
           </Select>
         }
       />
+      <VersionRow />
     </SettingsSection>
   );
 }
