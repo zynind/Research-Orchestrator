@@ -97,11 +97,7 @@ if (await answers()) {
   const found = Object.keys(agents).filter(
     (name) => spawnSync(windows ? "where" : "which", [name], { env, stdio: "ignore" }).status === 0,
   );
-  if (found.length === 0)
-    console.log(
-      "\nNOTE: Claude Code, Codex, or Antigravity was not found. The app still opens,\n" +
-        "but research needs at least one of them installed and signed in.\n",
-    );
+  if (found.length === 0) console.log("\nNo Claude, Codex, or Gemini on this computer yet. The app helps you install one and sign in.\n");
   // One that is there but does not start would silently never take a turn.
   for (const name of found) {
     const { status, stderr, error } = spawnSync(name, ["--version"], {
