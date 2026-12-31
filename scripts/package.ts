@@ -79,8 +79,11 @@ async function installExternals(into: string, { platform, arch }: (typeof TARGET
 async function latexPackages(): Promise<string> {
   const folder = join(out, ".latex");
   const work = mkdtempSync(join(tmpdir(), "latex-"));
-  const build = (...args: string[]) =>
-    run(join(root, "tools/tectonic"), [...args, "--outdir", work, join(root, "scripts/paper-packages.tex")], work, { TECTONIC_CACHE_DIR: folder });
+  const samples = join(root, "scripts/latex");
+  const build = async (...args: string[]) => {
+    for (const file of readdirSync(samples).filter((name) => name.endsWith(".tex")))
+      await run(join(root, "tools/tectonic"), [...args, "--outdir", work, join(samples, file)], work, { TECTONIC_CACHE_DIR: folder });
+  };
   try {
     // A download that breaks off goes on where it was.
     for (let attempt = 1; ; attempt++) {
