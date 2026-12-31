@@ -863,13 +863,17 @@ export async function compilePaper(
     timeoutMs: 600_000,
   });
   if (code !== 0) return { pdf: null, log: output.slice(-LOG_TAIL) };
-  // tectonic exits cleanly with undefined references; only the TeX log names them.
-  const missing = readFileSync(join(paper, "main.log"), "utf8")
-    .replace(/\r?\n/g, " ")
-    .match(/(?:Citation|Reference) \S+ (?:on page \S+ )?undefined/g);
-  return missing === null
+  // tectonic exits cleanly with undefined references and with letters its font does not have, which
+  // the PDF then leaves out; only the TeX log names them.
+  const tex = readFileSync(join(paper, "main.log"), "utf8").replace(/\r?\n/g, " ");
+  const missing = [
+    ...(tex.match(/(?:Citation|Reference) \S+ (?:on page \S+ )?undefined/g) ?? []),
+    // TikZ reads its input in the nullfont, where nothing is meant to show.
+    ...(tex.match(/Missing character: There is no \S+ (?:\([^)]*\) )?in font (?!nullfont)[^!]{1,60}/g) ?? []),
+  ];
+  return missing.length === 0
     ? { pdf: join(paper, "main.pdf"), log: "" }
-    : { pdf: null, log: [...new Set(missing)].join("\n") };
+    : { pdf: null, log: [...new Set(missing)].slice(0, 40).join("\n") };
 }
 
 /** Renders the pages of a PDF as images. An agent sees a layout only as an image. */

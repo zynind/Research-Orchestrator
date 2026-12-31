@@ -40,7 +40,8 @@ import { useAddInstruction } from "./useAddInstruction";
 
 const COLAB = RESEARCH_TOOLS.colab;
 type ComputeKind = "local" | "ssh" | "colab";
-const LANGUAGES = { English: "English", Indonesian: "Bahasa Indonesia" } as const;
+const LANGUAGES = ["English", "Bahasa Indonesia"];
+const OTHER = "other";
 
 function Row({
   label,
@@ -119,7 +120,8 @@ function NewResearchForm({ environmentId, startFolder, onStarted }: NewResearchP
   const needsColab = compute === "colab" && !hasColab;
   const [ssh, setSsh] = useState("");
   const [dir, setDir] = useState("/workspace/research");
-  const [language, setLanguage] = useState<keyof typeof LANGUAGES>("English");
+  const [language, setLanguage] = useState("English");
+  const [otherLanguage, setOtherLanguage] = useState("");
   const [checkpoints, setCheckpoints] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -157,7 +159,7 @@ function NewResearchForm({ environmentId, startFolder, onStarted }: NewResearchP
     const input = {
       project,
       checkpoints,
-      language,
+      language: language === OTHER ? otherLanguage.trim() : language,
       compute:
         compute === "ssh"
           ? { kind: compute, command: ssh.trim().split(/\s+/), dir: dir.trim() }
@@ -311,17 +313,29 @@ function NewResearchForm({ environmentId, startFolder, onStarted }: NewResearchP
           }}
         >
           <SelectTrigger aria-label={gt`Paper language`}>
-            <SelectValue>{LANGUAGES[language]}</SelectValue>
+            <SelectValue>{language === OTHER ? gt`Other` : language}</SelectValue>
           </SelectTrigger>
           <SelectPopup>
-            {(["English", "Indonesian"] as const).map((value) => (
+            {LANGUAGES.map((value) => (
               <SelectItem key={value} value={value}>
-                {LANGUAGES[value]}
+                {value}
               </SelectItem>
             ))}
+            <SelectItem value={OTHER}>{gt`Other`}</SelectItem>
           </SelectPopup>
         </Select>
       </Row>
+      {language === OTHER ? (
+        <Row label={gt`Write your language`} htmlFor={`${id}-language`}>
+          <Input
+            id={`${id}-language`}
+            value={otherLanguage}
+            onChange={(event) => setOtherLanguage(event.target.value)}
+            maxLength={60}
+            required
+          />
+        </Row>
+      ) : null}
       <Row label={gt`Ask for my approval`} htmlFor={`${id}-approval`}>
         <Switch
           id={`${id}-approval`}
@@ -365,7 +379,11 @@ function NewResearchForm({ environmentId, startFolder, onStarted }: NewResearchP
         type="submit"
         className="self-start"
         disabled={
-          busy || needsColab || folder.trim() === "" || route.defaultModelSelection === null
+          busy ||
+          needsColab ||
+          folder.trim() === "" ||
+          (language === OTHER && otherLanguage.trim() === "") ||
+          route.defaultModelSelection === null
         }
       >
         {busy ? <T>Starting…</T> : <T>Start research</T>}

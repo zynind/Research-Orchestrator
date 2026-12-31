@@ -224,6 +224,8 @@ test("the paper compiles, and an undefined citation is reported", async () => {
   assert.ok((await lib.compilePaper(dir)).pdf);
   write("Hello \\cite{nobody}.");
   assert.equal((await lib.compilePaper(dir)).pdf, null);
+  write("A letter the font lacks: \u4f60.");
+  assert.match((await lib.compilePaper(dir)).log, /Missing character: There is no \u4f60/);
 });
 
 for (const [name, make] of computes) {
