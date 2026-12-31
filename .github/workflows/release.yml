@@ -17,6 +17,11 @@ on:
 permissions:
   contents: read
 
+# A newer tag stops the run of an older one, which would become the latest release if it ended last.
+concurrency:
+  group: release-${{ github.ref_type == 'tag' && 'tag' || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   build:
     if: ${{ !inputs.release }}
