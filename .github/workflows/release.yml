@@ -32,7 +32,7 @@ jobs:
           key: latex-${{ hashFiles('scripts/latex/*') }}
       - run: tools/node scripts/package.ts mac-arm64 mac-x64 win-x64
         env:
-          RELEASE: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          RELEASE: ${{ github.ref_type == 'tag' && github.ref_name || '2000-01-02' }}
       - run: ls -lh release
       # One each, so that a test downloads only its own.
       - uses: actions/upload-artifact@v7

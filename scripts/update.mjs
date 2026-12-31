@@ -9,7 +9,6 @@ import { join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
-import { pathToFileURL } from "node:url";
 
 const windows = process.platform === "win32";
 const LATEST = process.env.RESEARCH_RELEASE_URL ?? "https://api.github.com/repos/zynind/Research-Orchestrator/releases/latest";
@@ -189,4 +188,4 @@ async function apply(root, launcher) {
   spawn(command, args, options).unref();
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) await apply(process.argv[2], Number(process.argv[3]));
+if (import.meta.main) await apply(process.argv[2], Number(process.argv[3]));

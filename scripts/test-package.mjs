@@ -119,7 +119,11 @@ try {
     await popup.getByRole("button", { name: "Restart to update" }).click({ timeout: 180_000 });
     const reloaded = page.waitForEvent("load", { timeout: 180_000 });
     const from = Date.now();
-    await reloaded;
+    await reloaded.catch((error) => {
+      const left = join(app, ".update");
+      console.log(`The app did not open again.\n${log}\n${existsSync(left) ? readdirSync(left).join(", ") : "Nothing in .update"}`);
+      throw error;
+    });
     await page.getByRole("heading", { name: /New research|Welcome/ }).waitFor({ timeout: 60_000 });
     assert.equal(JSON.parse(readFileSync(own, "utf8")).version, released, "The new version is in place");
     assert.equal(readFileSync(join(app, "my-notes.txt"), "utf8"), "mine", "A person's own file stays");
