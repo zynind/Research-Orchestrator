@@ -27,6 +27,7 @@ import {
   researchStages,
   researchTeams,
   stageOfStep,
+  stagesReached,
   studyTitle,
   withInstruction,
   workAtHand,
@@ -62,6 +63,20 @@ describe("researchStages", () => {
   it("marks every stage of a completed run done", () => {
     expect(new Set(states("completed", ["paper"]))).toEqual(new Set(["done"]));
   });
+});
+
+it("keeps every step in the furthest stage reached so far", () => {
+  const names = ["intake", "assess", "design", "analyst", "claims", "run/a/1/start", "paper", "x"];
+  expect([...stagesReached(names.map((name) => ({ name }))).values()]).toEqual([
+    "plan",
+    "plan",
+    "design",
+    "experiments",
+    "analysis",
+    "analysis",
+    "paper",
+    "paper",
+  ]);
 });
 
 describe("researchFolder", () => {
@@ -488,6 +503,7 @@ describe("researchActivity", () => {
       ["08:21", "coordinator", "check"],
     ]);
     expect(rows[0]).toMatchObject({ endedAt: at(10), work: { state: "failed" } });
+    expect(new Set(rows.map(({ stage }) => stage))).toEqual(new Set(["experiments"]));
     expect(rows[2]?.endedAt).toBeNull();
   });
 });

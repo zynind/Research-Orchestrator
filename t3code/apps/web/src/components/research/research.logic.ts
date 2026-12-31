@@ -76,6 +76,20 @@ export function workAtHand(
   return since === undefined ? null : { role: `run/${experiment}`, review: false, since };
 }
 
+/** The stage each step came in. A later step never goes back to an earlier stage. */
+export function stagesReached(
+  steps: ReadonlyArray<Pick<WorkflowStep, "name">>,
+): ReadonlyMap<string, ResearchStage> {
+  let furthest = 0;
+  return new Map(
+    steps.map(({ name }) => {
+      const stage = stageOfStep(name);
+      if (stage !== null) furthest = Math.max(furthest, RESEARCH_STAGES.indexOf(stage));
+      return [name, RESEARCH_STAGES[furthest] ?? "plan"];
+    }),
+  );
+}
+
 /** Where each stage stands: the furthest one a step reached is current until the run completes. */
 export function researchStages(
   run: Pick<WorkflowRun, "status">,
@@ -560,6 +574,7 @@ export interface Activity {
     | "coordinator"
     | "person";
   readonly work: ActivityWork;
+  readonly stage: ResearchStage;
   readonly failed: boolean;
   readonly threadId: string | null;
 }
@@ -574,11 +589,13 @@ export function researchActivity(
 ): ReadonlyArray<Activity> {
   const rows: Array<Activity> = [];
   const experiments = new Map<string, number>();
+  const reached = stagesReached(steps);
   // Agents work one after another, so a review is of what the agent before it did.
   let author: string | null = null;
   for (const step of steps) {
     const base = {
       key: step.name,
+      stage: reached.get(step.name) ?? "plan",
       at: step.startedAt,
       endedAt: step.endedAt,
       failed: step.status === "failed",

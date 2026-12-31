@@ -107,7 +107,9 @@ jobs:
           pattern: package-*
           merge-multiple: true
       - run: |
-          gh release create "$GITHUB_REF_NAME" --latest ./*.zip --repo "$GITHUB_REPOSITORY" --title "Research Orchestrator $GITHUB_REF_NAME" --notes "Download the zip for your computer, extract it, and double-click **Open-Windows.bat** or **Open-Mac.command**. On Linux, right-click **Open-Linux.sh** and choose Run as a Program. Nothing else has to be installed.
+          # GitHub now and then fails at the last moment, which leaves a draft behind.
+          publish() {
+            gh release create "$GITHUB_REF_NAME" --latest ./*.zip --repo "$GITHUB_REPOSITORY" --title "Research Orchestrator $GITHUB_REF_NAME" --notes "Download the zip for your computer, extract it, and double-click **Open-Windows.bat** or **Open-Mac.command**. On Linux, right-click **Open-Linux.sh** and choose Run as a Program. Nothing else has to be installed.
 
           - Windows: Research-Orchestrator-win-x64.zip
           - Mac with Apple chip (M1 or later): Research-Orchestrator-mac-arm64.zip
@@ -115,5 +117,13 @@ jobs:
           - Linux (Intel or AMD): Research-Orchestrator-linux-x64.zip
 
           The first time, Windows may ask: choose More info > Run anyway. On a Mac: System Settings > Privacy & Security > Open Anyway."
+          }
+          for wait in 30 60 120; do
+            publish && exit 0
+            sleep $wait
+            gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq ".[] | select(.draft and .tag_name == \"$GITHUB_REF_NAME\") | .id" |
+              xargs -I{} gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/{}"
+          done
+          publish
         env:
           GH_TOKEN: ${{ github.token }}

@@ -10,6 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from ".
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { useWorkName } from "./AgentChat";
 import { AgentIcon, agentName, useAgentProviders } from "./AgentIcon";
+import { useStageLabels } from "./useStageLabels";
 import {
   agentWork,
   experimentInText,
@@ -179,6 +180,7 @@ export function ActivityTable({
     day: "numeric",
     month: "long",
   });
+  const stages = useStageLabels();
   const rows = researchActivity(steps, turns);
   if (rows.length === 0) {
     return (
@@ -235,6 +237,15 @@ export function ActivityTable({
                     <TableCell colSpan={3}>
                       <div className="pt-2 text-xs text-muted-foreground">{dayOf(row)}</div>
                     </TableCell>
+                  </TableRow>
+                ) : null}
+                {before?.stage !== row.stage ? (
+                  <TableRow>
+                    <TableHead scope="rowgroup" colSpan={3}>
+                      <div className="pt-4 text-sm font-semibold text-foreground">
+                        {stages[row.stage]}
+                      </div>
+                    </TableHead>
                   </TableRow>
                 ) : null}
                 <TableRow>
