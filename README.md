@@ -4,6 +4,15 @@ Automated research from a research plan to a paper in PDF, built on [T3 Code](ht
 
 The agents use their official CLIs (Claude Code, Codex, Antigravity) with your subscriptions, at no API cost.
 
+## Open it
+
+- **Windows**: double-click `Open-Windows.bat`
+- **Mac**: double-click `Open-Mac.command`
+
+The first time it installs and builds the app, which takes a few minutes. Then the browser opens by itself. Keep the window open while you use the app; close it to stop. Double-click again to get back to a running app.
+
+What has to be on the computer first is under [Install from source](#install-from-source). A zip that someone [shared with you](#share-it-with-someone) already contains it.
+
 ## How it works
 
 1. **Plan**: an agent evaluates the plan and checks the data. If something is missing, the research stops and asks.
@@ -21,63 +30,42 @@ A model from another provider reviews each stage of work when one is available, 
 | `workflows/research.ts` | Coordinator: the order of stages, the agents' tasks, and the approval points |
 | `workflows/research/` | Memory, experiments, number and citation checks, and their tests |
 | `t3code/` | T3 Code with the Research page and auto route |
-| `upstream.json`, `upstream.ts` | Which T3 Code version `t3code/` holds, and the tool that updates it |
-| `check.ts` | Checks everything that changed: format, types, translations, tests |
-| `Start.command`, `Start.bat` | Double-click to open the app on Mac or Windows |
-| `package.ts` | Makes ready-to-use zips to share |
-| `*.ps1` | PowerShell scripts for development on Windows |
+| `Open-Windows.bat`, `Open-Mac.command` | Open the app |
+| `scripts/` | Tools for development: check, update T3 Code, make zips, start a study from the terminal |
 
 T3 Code's `.repos` folder is left out because it only holds copies of reference code.
 
 ## Share it with someone
 
 ```
-node package.ts
+node scripts/package.ts
 ```
 
-This makes `release/Research-Orchestrator-mac-arm64.zip` and `release/Research-Orchestrator-win-x64.zip`, which contain the app, Node, uv, and Tectonic. For Intel Macs: `node package.ts mac-x64`. Mac packages can only be made on a Mac. If the code in `t3code` has changed, rebuild the app first.
+This makes `release/Research-Orchestrator-mac-arm64.zip` and `release/Research-Orchestrator-win-x64.zip`, which contain the app, Node, uv, and Tectonic. For Intel Macs: `node scripts/package.ts mac-x64`. Mac packages can only be made on a Mac. Open the app once before, so that it is built from the current code.
 
-The recipient extracts the zip and double-clicks `Start.command` (Mac) or `Start.bat` (Windows). They still need to install one agent CLI and sign in with their own account. `READ-ME-FIRST.txt` has the instructions.
+The recipient extracts the zip and double-clicks `Open-Mac.command` (Mac) or `Open-Windows.bat` (Windows). They still need to install one agent CLI and sign in with their own account. `READ-ME-FIRST.txt` has the instructions.
 
 Share the zips from `release/`, not this repo's folder: `.t3-dev` in the repo holds your credentials. A package keeps its data in `~/.research-orchestrator`, outside its own folder.
 
 ## Install from source
 
-You need a Mac or Windows computer, Git, Node.js 26 or later, [pnpm](https://pnpm.io), [uv](https://docs.astral.sh/uv/), and [Tectonic](https://tectonic-typesetting.github.io). Install and sign in to at least one agent CLI: Claude Code, Codex, or Antigravity.
+You need a Mac or Windows computer, Git, Node.js 26 or later, [uv](https://docs.astral.sh/uv/), and [Tectonic](https://tectonic-typesetting.github.io). Install and sign in to at least one agent CLI: Claude Code, Codex, or Antigravity.
 
-On Windows:
+Then get the code, and double-click `Open-Windows.bat` or `Open-Mac.command` in its folder:
 
-```powershell
-git config --global core.longpaths true
-git clone https://github.com/muhammad-zainal-muttaqin/Research-Orchestrator.git
-cd Research-Orchestrator\t3code
-pnpm install --ignore-scripts
-cd ..
-.\start.ps1
+```
+git clone -c core.longpaths=true https://github.com/zynind/Research-Orchestrator.git
 ```
 
-On a Mac:
+For work on T3 Code itself, run `pnpm install --ignore-scripts` in `t3code`: without that option, T3 Code adds its Git hook to this repo, which rejects every commit.
 
-```sh
-git clone https://github.com/muhammad-zainal-muttaqin/Research-Orchestrator.git
-cd Research-Orchestrator/t3code
-pnpm install --ignore-scripts
-pnpm exec vp run --filter '@t3tools/web' --filter t3 build
-cd ..
-./Start.command
-```
-
-The first build takes about a minute.
-
-`--ignore-scripts` keeps T3 Code from adding its Git hook to this repo, which would reject every commit.
-
-If your Claude Code points to another service, `claude-anthropic.json` points it back to Anthropic. In Code mode, use that file in Settings > Providers > Claude, in the launch argument `--settings`.
+If your Claude Code points to another service, `scripts/claude-anthropic.json` points it back to Anthropic. In Code mode, use that file in Settings > Providers > Claude, in the launch argument `--settings`.
 
 ## Run it
 
-1. `.\start.ps1` (Windows) or `./Start.command` (Mac) opens the research build of T3 Code. Its data is in `.t3-dev`, separate from your everyday T3 Code. After the code in `t3code` changes, run `.\start.ps1 -Build` on Windows, or repeat the build command above on a Mac. Changes in `workflows` are picked up right away.
+1. Double-click `Open-Windows.bat` or `Open-Mac.command`. The data is in `.t3-dev`, separate from your everyday T3 Code. When `t3code` has a new version, the app is built again by itself. For changes there that are not committed, add `--rebuild` in the terminal. Changes in `workflows` are picked up right away.
 2. Sign in to two or more agents in Settings. Research uses all of them: when one runs out of quota, the next one continues the same thread. The order is Claude, Codex, Gemini, after your default model; to choose your own, use Settings > Models. An account that bills per use, such as an API key, is used only if you add it there yourself. With only one agent, it reviews its own work and research waits for its quota.
-3. The web page opens by itself when the app is ready. To open it again, run `.\open.ps1` on Windows or `./Start.command` on a Mac. The first page is **Research**; the usual T3 Code is under **Code** at the bottom left. Enter the research folder, then click **Start research**. On Windows you can also use the terminal: `.\research.ps1 'D:\my-study'`. The folder needs at least a research plan (`.docx`, `.pdf`, `.md`, `.txt`, or `.tex`).
+3. The web page opens by itself when the app is ready. To open it again, double-click the same file. The first page is **Research**; the usual T3 Code is under **Code** at the bottom left. Enter the research folder, then click **Start research**. On Windows you can also use the terminal: `.\scripts\research.ps1 'D:\my-study'`. The folder needs at least a research plan (`.docx`, `.pdf`, `.md`, `.txt`, or `.tex`).
 
 You are asked to approve at three points: the design, after the pilot, and the paper draft. Add `-NoApprovals` to `research.ps1` to skip them.
 
@@ -136,15 +124,15 @@ Without Undermind, the agents use web search.
 ## Update T3 Code
 
 ```
-node upstream.ts update
+node scripts/upstream.ts update
 ```
 
-This merges the newest T3 Code into `t3code/` without committing, and names the files where both sides changed the same lines. `upstream.json` lists the T3 Code files that Research has to edit; all its other code is in files of its own. `node upstream.ts check` fails when any other T3 Code file differs, so that Research and T3 Code stay apart.
+This merges the newest T3 Code into `t3code/` without committing, and names the files where both sides changed the same lines. `scripts/upstream.json` lists the T3 Code files that Research has to edit; all its other code is in files of its own. `node scripts/upstream.ts check` fails when any other T3 Code file differs, so that Research and T3 Code stay apart.
 
 ## Tests
 
 ```
-node check.ts
+node scripts/check.ts
 ```
 
 This checks what changed since `origin/main`. GitHub runs it for every push and pull request. For the research workflow alone:

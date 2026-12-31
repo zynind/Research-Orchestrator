@@ -1,12 +1,16 @@
-// Starts Research Orchestrator on Mac and Windows, then opens it in the browser.
-// Called by Start.command and Start.bat. --no-browser: print the link instead.
+// Opens Research Orchestrator: installs and builds it when needed, starts it, and opens the browser.
+// Called by Open-Windows.bat and Open-Mac.command, which pass these options on:
+//   --rebuild     build again, after changes to t3code/ that are not committed
+//   --dev         run straight from the code
+//   --no-browser  print the sign-in link instead
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-const root = import.meta.dirname;
+const root = join(import.meta.dirname, "..");
+const option = (name) => process.argv.includes(`--${name}`);
 const windows = process.platform === "win32";
 // A zip package carries the built app; in the repo the build is inside t3code.
 const packaged = existsSync(join(root, "app"));
@@ -16,11 +20,6 @@ const data =
   process.env.RESEARCH_DATA ?? (packaged ? join(homedir(), ".research-orchestrator") : join(root, ".t3-dev"));
 const port = process.env.RESEARCH_PORT ?? "5733";
 const url = `http://127.0.0.1:${port}`;
-
-if (!existsSync(server)) {
-  console.error("The app is not built yet. Follow \"Install from source\" in README.md.");
-  process.exit(1);
-}
 
 const pathKey = Object.keys(process.env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
 // Agent CLI installers put their programs here, which PATH may not include.
@@ -50,15 +49,50 @@ function openBrowser() {
   );
   const link = `${made.stdout}${made.stderr}`.match(/http:\/\/127\.0\.0\.1:\d+\/pair\S*/)?.[0];
   if (!link) throw new Error(`Could not create the sign-in link.\n${made.stdout}${made.stderr}`);
-  if (process.argv.includes("--no-browser")) console.log(`Sign-in link: ${link}`);
+  if (option("no-browser")) console.log(`Sign-in link: ${link}`);
   else if (windows) spawn("rundll32", ["url.dll,FileProtocolHandler", link], { stdio: "ignore" });
   else spawn("open", [link], { stdio: "ignore" });
+}
+
+/** Runs a step in t3code/ and stops when it fails. */
+function step(title, command, args) {
+  console.log(`\n${title}...`);
+  const { status, error } = spawnSync(command, args, {
+    cwd: join(root, "t3code"), stdio: "inherit",
+    env: { ...env, [pathKey]: [join(root, "t3code/node_modules/.bin"), dirname(process.execPath), env[pathKey]].join(delimiter) },
+  });
+  if (status === 0) return;
+  console.error(`\n${title} failed. ${error?.message ?? "The lines above say why."}`);
+  process.exit(1);
+}
+
+async function install() {
+  const { fetchPnpm } = await import("./tools.mjs");
+  // T3 Code's own install scripts would add its Git hook to this repo.
+  step("Installing what the app needs (a few minutes the first time)", process.execPath,
+    [await fetchPnpm(join(root, "tools")), "install", "--frozen-lockfile", "--ignore-scripts"]);
+}
+
+/** Builds the app when it is missing or t3code/ has another version than the last build. */
+async function build() {
+  const stamp = join(root, "t3code/apps/server/dist/built-from.txt");
+  const version = spawnSync("git", ["rev-parse", "HEAD:t3code"], { cwd: root, encoding: "utf8" }).stdout?.trim() ?? "";
+  const built = existsSync(stamp) ? readFileSync(stamp, "utf8") : null;
+  if (existsSync(server) && (version === "" || built === version) && !option("rebuild")) return;
+  await install();
+  step("Building the app (about a minute)", process.execPath,
+    ["node_modules/vite-plus/bin/vp", "run", "--filter", "@t3tools/web", "--filter", "t3", "build"]);
+  writeFileSync(stamp, version);
 }
 
 if (await answers()) {
   console.log("The app is already running. Opening the browser...");
   openBrowser();
+} else if (option("dev")) {
+  if (!existsSync(join(root, "t3code/node_modules"))) await install();
+  step("Running from the code", process.execPath, ["scripts/dev-runner.ts", "dev", "--browser", "--home-dir", data]);
 } else {
+  if (!packaged) await build();
   const agents = { claude: "Claude Code", codex: "Codex", agy: "Antigravity" };
   const found = Object.keys(agents).filter(
     (name) => spawnSync(windows ? "where" : "which", [name], { env, stdio: "ignore" }).status === 0,

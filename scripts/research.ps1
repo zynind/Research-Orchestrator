@@ -1,4 +1,4 @@
-# Starts or continues a research: .\research.ps1 'D:\my-study' [-NoApprovals] [-Compute '<json>'] [-Language Indonesian]
+# Starts or continues a research from the terminal: .\scripts\research.ps1 'D:\my-study' [-NoApprovals] [-Compute '<json>'] [-Language Indonesian]
 param(
   [Parameter(Mandatory)][string]$Folder,
   [switch]$NoApprovals,
@@ -8,7 +8,7 @@ param(
   [string]$Key
 )
 $ErrorActionPreference = 'Stop'
-$root = $PSScriptRoot
+$root = Split-Path $PSScriptRoot
 $data = Join-Path $root '.t3-dev'
 $cli = Join-Path $root 't3code\apps\server\src\bin.ts'
 $path = (Resolve-Path -LiteralPath $Folder).ProviderPath.TrimEnd('\')
@@ -33,7 +33,7 @@ if ($PSVersionTable.PSVersion -lt [version]'7.3') { $payload = $payload -replace
 # one its key.
 while ($true) {
   $run = node $cli workflow start research --key $Key --input $payload --base-dir $data --json 2>$null | Out-String | ConvertFrom-Json
-  if (-not $run) { throw 'Could not start the research. Make sure .\start.ps1 is running.' }
+  if (-not $run) { throw 'Could not start the research. Open the app first with Open-Windows.bat.' }
   if ($run.run) { $run = $run.run }
   if (-not $run.endedAt) { break }
   $Key = "$($path.ToLowerInvariant())#$($run.runId)"

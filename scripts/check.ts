@@ -1,11 +1,11 @@
-// Checks what changed since the base (default: origin/main): node check.ts [base]
+// Checks what changed since the base (default: origin/main): node scripts/check.ts [base]
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 
 import { unchangedFromUpstream, upstreamText } from "./upstream.ts";
 
-const root = import.meta.dirname;
+const root = join(import.meta.dirname, "..");
 const t3 = join(root, "t3code");
 const git = (...args: ReadonlyArray<string>) =>
   execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 2 ** 28, stdio: ["ignore", "pipe", "ignore"] });
@@ -49,7 +49,7 @@ function run(name: string, command: string, args: ReadonlyArray<string>, cwd: st
 const vp = join(t3, "node_modules/vite-plus/bin/vp");
 const tsgo = join(t3, "node_modules/@effect/tsgo/dist/effect-tsgo.cjs");
 
-run("T3 Code apart from Research", join(root, "upstream.ts"), ["check"], root);
+run("T3 Code apart from Research", join(root, "scripts/upstream.ts"), ["check"], root);
 // In groups, one after the other: a command line has a limit on Windows, and a type check needs memory.
 for (let at = 0; at < code.length; at += 150) {
   run("format, lint, and types", tsgo, ["vp", "check", ...code.slice(at, at + 150)], t3, "`pnpm exec vp fmt <files>` fixes the format");

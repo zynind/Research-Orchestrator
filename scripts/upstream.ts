@@ -1,6 +1,6 @@
 // Keeps t3code/ in step with T3 Code while Research stays apart from it. Settings: upstream.json.
-//   node upstream.ts check         fails when t3code/ differs from upstream outside what upstream.json allows
-//   node upstream.ts update [ref]  merges a newer T3 Code (default: main) into t3code/, without committing
+//   node scripts/upstream.ts check         fails when t3code/ differs from upstream outside what upstream.json allows
+//   node scripts/upstream.ts update [ref]  merges a newer T3 Code (default: main) into t3code/, without committing
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -34,8 +34,8 @@ export const strayEdits = (
     })
     .map(([file]) => file);
 
-const root = import.meta.dirname;
-const settingsFile = join(root, "upstream.json");
+const root = join(import.meta.dirname, "..");
+const settingsFile = join(import.meta.dirname, "upstream.json");
 const cache = join(root, ".upstream-t3code.git");
 const git = (args: ReadonlyArray<string>, options: { env?: object; input?: string; fails?: boolean } = {}) => {
   try {
@@ -112,7 +112,7 @@ function check(settings: Settings) {
   }
   console.error(
     `${stray.length} upstream files differ from T3 Code ${settings.commit.slice(0, 8)}:\n  ${stray.slice(0, 40).join("\n  ")}\n` +
-      "Move the change to a file of Research's own. Where Research must hook in, add the file to `edited` in upstream.json.",
+      "Move the change to a file of Research's own. Where Research must hook in, add the file to `edited` in scripts/upstream.json.",
   );
   process.exitCode = 1;
 }
@@ -167,7 +167,7 @@ function update(settings: Settings, ref: string) {
     if (conflicts.length > 0) console.log(`Resolve the conflict markers in:\n  ${conflicts.map((file) => `t3code/${file}`).join("\n  ")}`);
     console.log(
       "Then, in t3code: `pnpm install --ignore-scripts`, `pnpm --filter @t3tools/web run i18n:generate`, and `pnpm exec vp fmt apps/web/src/i18n/translations`.\n" +
-        "At the root: `node upstream.ts check` and the tests in README.md.",
+        "At the root: `node scripts/upstream.ts check` and the tests in README.md.",
     );
   } finally {
     rmSync(scratch, { recursive: true, force: true });
@@ -180,7 +180,7 @@ if (import.meta.main) {
   if (command === "check") check(settings);
   else if (command === "update") update(settings, ref);
   else {
-    console.error("Usage: node upstream.ts check | update [ref]");
+    console.error("Usage: node scripts/upstream.ts check | update [ref]");
     process.exitCode = 1;
   }
 }
