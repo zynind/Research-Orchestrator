@@ -3,6 +3,7 @@
 //   --rebuild     build again, after changes to t3code/ that are not committed
 //   --dev         run straight from the code
 //   --no-browser  print the sign-in link instead
+//   --build-only  stop after the build
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -30,6 +31,8 @@ const env = {
   // A study's threads are long, and a small window in the person's own Claude settings makes them
   // compact until they fail. Claude Code lowers this to the model's own limit.
   CLAUDE_CODE_AUTO_COMPACT_WINDOW: process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW ?? "500000",
+  // A package brings Python and the LaTeX packages, so that a study does not download them first.
+  ...(packaged ? { UV_PYTHON_INSTALL_DIR: join(root, "tools/python"), TECTONIC_CACHE_DIR: join(root, "tools/latex") } : {}),
   [pathKey]: [join(root, "tools"), process.env[pathKey], ...extra].filter(Boolean).join(delimiter),
 };
 
@@ -93,6 +96,7 @@ if (await answers()) {
   step("Running from the code", process.execPath, ["scripts/dev-runner.ts", "dev", "--browser", "--home-dir", data]);
 } else {
   if (!packaged) await build();
+  if (option("build-only")) process.exit(0);
   const agents = { claude: "Claude Code", codex: "Codex", agy: "Antigravity" };
   const found = Object.keys(agents).filter(
     (name) => spawnSync(windows ? "where" : "which", [name], { env, stdio: "ignore" }).status === 0,

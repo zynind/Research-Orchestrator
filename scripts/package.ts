@@ -13,7 +13,7 @@ import {
 } from "../t3code/scripts/build-desktop-artifact.ts";
 import { selectCliRuntimeExternalDependencies } from "../t3code/scripts/lib/cli-external-packages.ts";
 import { resolveCatalogDependencies } from "../t3code/scripts/lib/resolve-catalog.ts";
-import { TARGETS, unpack } from "./tools.mjs";
+import { TARGETS, fetchPnpm, unpack } from "./tools.mjs";
 
 const root = join(import.meta.dirname, "..");
 const t3 = join(root, "t3code");
@@ -22,12 +22,12 @@ const out = join(root, "release");
 const YAML = createRequire(join(t3, "apps/server/package.json"))("yaml");
 const json = (path: string) => JSON.parse(readFileSync(path, "utf8"));
 
-const PNPM = json(join(t3, "package.json")).packageManager;
+const PYTHON = "3.13.18";
 type Target = keyof typeof TARGETS;
 
-const run = (command: string, args: string[], cwd: string) =>
+const run = (command: string, args: string[], cwd: string, env: Record<string, string> = {}) =>
   new Promise<void>((done, fail) => {
-    const child = spawn(command, args, { cwd, stdio: ["ignore", "ignore", "inherit"], shell: process.platform === "win32" });
+    const child = spawn(command, args, { cwd, stdio: ["ignore", "ignore", "inherit"], env: { ...process.env, ...env } });
     child.on("error", fail);
     child.on("exit", (code) => (code === 0 ? done() : fail(new Error(`${command} ${args[0]} failed (${code}).`))));
   });
@@ -56,7 +56,7 @@ async function installExternals(into: string, { platform, arch }: (typeof TARGET
   );
   cpSync(join(t3, "patches"), join(into, "patches"), { recursive: true });
   // Install scripts would build for this computer, not the target; every package ships prebuilt binaries.
-  await run("npx", ["--yes", PNPM, "install", "--prod", "--ignore-scripts"], into);
+  await run(process.execPath, [await fetchPnpm(join(root, "tools")), "install", "--prod", "--ignore-scripts"], into);
 
   const modules = join(into, "node_modules");
   const os = platform === "mac" ? "darwin" : "win32";
@@ -75,7 +75,30 @@ async function installExternals(into: string, { platform, arch }: (typeof TARGET
     if (entry.name === ".bin") rmSync(join(entry.parentPath, entry.name), { recursive: true, force: true });
 }
 
-async function pack(target: Target) {
+/** The LaTeX packages papers use, which Tectonic would otherwise download one by one over minutes. */
+async function latexPackages(): Promise<string> {
+  const folder = join(out, ".latex");
+  const work = mkdtempSync(join(tmpdir(), "latex-"));
+  const build = (...args: string[]) =>
+    run(join(root, "tools/tectonic"), [...args, "--outdir", work, join(root, "scripts/paper-packages.tex")], work, { TECTONIC_CACHE_DIR: folder });
+  try {
+    // A download that breaks off goes on where it was.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await build();
+        break;
+      } catch (error) {
+        if (attempt === 5) throw error;
+      }
+    }
+    await build("--only-cached");
+    return folder;
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+async function pack(target: Target, latex: string) {
   const spec = TARGETS[target];
   const exe = spec.platform === "win" ? ".exe" : "";
   const work = mkdtempSync(join(tmpdir(), "package-"));
@@ -96,11 +119,15 @@ async function pack(target: Target) {
     for (const name of ["node", "uv", "tectonic"])
       unpack(join(root, "bundled", target, `${name}${spec.platform === "win" ? ".zip" : ".tar.gz"}`), tools);
     if (spec.platform === "mac") for (const file of readdirSync(tools)) chmodSync(join(tools, file), 0o755);
+    const system = spec.platform === "win" ? "windows-x86_64" : `macos-${spec.arch === "arm64" ? "aarch64" : "x86_64"}`;
+    await run(join(root, "tools/uv"), ["python", "install", "--no-bin", "--install-dir", join(tools, "python"), `cpython-${PYTHON}-${system}-none`], work);
+    cpSync(latex, join(tools, "latex"), { recursive: true });
     await installExternals(app, spec);
 
     const zip = join(out, `Research-Orchestrator-${target}.zip`);
     rmSync(zip, { force: true });
-    if (process.platform === "win32") await run("tar", ["-a", "-cf", zip, "Research-Orchestrator"], work);
+    // The tar that ships with Windows makes zips. Git for Windows has one that does not.
+    if (process.platform === "win32") await run(join(process.env.SystemRoot!, "System32/tar.exe"), ["-a", "-cf", zip, "Research-Orchestrator"], work);
     else await run("zip", ["-q", "-r", "-y", "-X", zip, "Research-Orchestrator"], work);
     console.log(zip);
   } finally {
@@ -116,4 +143,5 @@ if (process.platform === "win32" && asked.some((name) => name.startsWith("mac"))
 if (!existsSync(join(dist, "client/index.html"))) throw new Error("Build the app first; see README.md.");
 mkdirSync(out, { recursive: true });
 const targets = (asked.length > 0 ? asked : process.platform === "win32" ? ["win-x64"] : ["mac-arm64", "win-x64"]) as Target[];
-await Promise.all(targets.map(pack));
+const latex = await latexPackages();
+await Promise.all(targets.map((target) => pack(target, latex)));
