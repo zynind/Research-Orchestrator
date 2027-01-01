@@ -259,11 +259,11 @@ test("names from the code stay out of the paper, but for one table in the append
   );
   assert.deepEqual(lib.codeInPaper(dir), []);
   write(
-    "From raw\\_click\\_id\\_csv.zip, the \\texttt{sub\\_category} with \\texttt{sublinear\\_tf=True}, \\verb|topic_oof|, pos\\_weight, aiatums/INDOMEME, indolem/indobertweet-base-uncased, and ec9aefd5bd3418b8.",
+    "From raw\\_click\\_id\\_csv.zip, the \\texttt{sub\\_category} with \\texttt{sublinear\\_tf=True}, \\verb|topic_oof|, pos\\_weight, aiatums/INDOMEME, indolem/indobertweet-base-uncased, PyTorch 2.14.1+cu130, and ec9aefd5bd3418b8.",
     "We ran \\texttt{uv}. " + table + table,
   );
   assert.deepEqual(lib.codeInPaper(dir), [
-    "main text: say what these mean instead of their name in the code: sub_category, sublinear_tf=True, \\verb|topic_oof|, raw_click_id_csv.zip, pos_weight, aiatums/INDOMEME, indolem/indobertweet-base-uncased, ec9aefd5bd3418b8",
+    "main text: say what these mean instead of their name in the code: sub_category, sublinear_tf=True, \\verb|topic_oof|, raw_click_id_csv.zip, pos_weight, 2.14.1+cu130, aiatums/INDOMEME, indolem/indobertweet-base-uncased, ec9aefd5bd3418b8",
     "appendix, outside its table for reproduction: uv",
     "appendix: 2 tables hold names from the code. Only the one for reproduction may",
   ]);

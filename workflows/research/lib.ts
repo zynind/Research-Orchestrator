@@ -782,6 +782,8 @@ const CODE_LIKE = [
   /\\(?:texttt|mathtt|path|lstinline|code)\*?\s*\{(?:[^{}]|\{[^{}]*\})*\}|\\verb\*?([^a-zA-Z\s*])[^\n]*?\1|\\(?:ttfamily|tt)\b|\\begin\{(?:verbatim|lstlisting|minted)\*?\}/g,
   /(?<![\w/.-])[\w./-]*\w(?:\\_\w+)*\.(?:csv|tsv|jsonl?|py|ipynb|zip|xlsx?|parquet|npz|npy|pkl|pth?|sh|ya?ml|toml|lock)\b/g,
   /(?<![\w\\])[a-zA-Z]\w*(?:\\_\w+)+/g,
+  // A package with its build, such as torch==2.1 or 2.1.0+cu130.
+  /\b[\w-]+==[\w.+]+|\b\d+\.\d+(?:\.\d+)?\+\w+/g,
   // The address of a model or dataset in a repository, such as indolem/indobert-base-uncased.
   /(?<![\w/.-])[a-z][\w-]*\/(?:[\w.-]*-(?:base|small|large|tiny|mini|uncased|cased|v?\d[\w.]*|p\d)\b[\w.-]*|[A-Z][A-Z0-9_-]{3,})(?![\w/])/g,
   /\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{12,}\b/g,
