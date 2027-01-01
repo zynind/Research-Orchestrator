@@ -15,7 +15,12 @@ import {
 } from "../../composerDraftStore";
 import { readResizeImageAttachments } from "../../hooks/useResizeImageAttachments";
 import { useTheme } from "../../hooks/useTheme";
-import { releaseAttachmentUpload, startAttachmentUpload } from "../../lib/attachmentUploadQueue";
+import {
+  releaseAttachmentUpload,
+  releaseDraftAttachment,
+  releaseDraftAttachments,
+  startAttachmentUpload,
+} from "../../lib/attachmentUploadQueue";
 import { prepareImageForAttachment } from "../../lib/imageCompression";
 import { useServerConfigs } from "../../state/entities";
 import { usePreparedConnection } from "../../state/session";
@@ -40,6 +45,7 @@ import {
 } from "../chat/ComposerAttachmentStrip";
 import { ExpandedImageDialog } from "../chat/ExpandedImageDialog";
 import type { ExpandedImagePreview } from "../chat/ExpandedImagePreview";
+import { serializeComposerImages } from "../chat/composerImagePersistence";
 import {
   countPreparingComposerImages,
   usePreparingComposerImages,
@@ -103,7 +109,12 @@ export function useUnsentChat(environmentId: EnvironmentId, runId: string) {
     addition,
   ) => {
     const ids = store().addImages(target, added, addition ? { addition } : undefined);
-    for (const image of added) if (ids.includes(image.id)) upload(image);
+    const kept = added.filter(({ id }) => ids.includes(id));
+    kept.forEach(upload);
+    // The text outlives a reload, so its images do too.
+    void serializeComposerImages(kept, []).then((saved) =>
+      store().appendPersistedAttachments(target, kept, saved),
+    );
     return ids;
   };
   const removeImage = (id: string) => {
@@ -111,7 +122,8 @@ export function useUnsentChat(environmentId: EnvironmentId, runId: string) {
     store().removeImage(target, id);
   };
   const removeFile = (id: string) => {
-    releaseAttachmentUpload(id);
+    const file = held()?.files.find((each) => each.id === id);
+    if (file) releaseDraftAttachment(file);
     store().removeFile(target, id);
   };
   const { addComposerAttachments, removeComposerImage } = useComposerAttachmentIntake({
@@ -229,7 +241,12 @@ export function useUnsentChat(environmentId: EnvironmentId, runId: string) {
         draftTarget: target,
       });
     },
-    clear: () => store().clearComposerContent(target),
+    /** Once the message is sent, which keeps what it carries. */
+    clear: () => {
+      const draft = held();
+      if (draft) releaseDraftAttachments([...draft.images, ...draft.files]);
+      store().clearComposerContent(target);
+    },
     tiles: (
       <>
         {images.length + preparing.length + videos.length === 0 ? null : (

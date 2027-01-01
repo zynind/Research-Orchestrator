@@ -8,6 +8,12 @@ const statusFile = join(spec.runDir, "status.json");
 const startedAt = new Date().toISOString();
 
 const report = (fields) => {
+  // One that only seemed lost must not speak for the attempt that took its place.
+  try {
+    if (JSON.parse(readFileSync(statusFile, "utf8")).attempt > spec.attempt) return;
+  } catch {
+    // Nothing is there yet.
+  }
   const next = `${statusFile}.next`;
   const status = { attempt: spec.attempt, startedAt, heartbeat: Date.now(), ...fields };
   writeFileSync(next, JSON.stringify(status));

@@ -1166,7 +1166,7 @@ Write paper/refs.bib with one entry for each of these papers: exact title, autho
     const unwritten = yield* step(
       "paper-plan/needed",
       { returns: Schema.Boolean },
-      run(() => !lib.remembered(project, "paper")),
+      run(() => !lib.paperBegun(project)),
     );
     if (unwritten) {
       const planner = yield* agent("paper-plan", {
@@ -1312,7 +1312,7 @@ Write paper/refs.bib with one entry for each of these papers: exact title, autho
      */
     const criticized = Effect.fn(function* (key: string) {
       yield* previewed(key)(1);
-      const critics: Array<{ name: string; thread: any; problems: ReadonlyArray<typeof Problem.Type> }> = [];
+      const critics: Array<{ name: string; thread: any; accept: boolean; problems: ReadonlyArray<typeof Problem.Type> }> = [];
       for (const [name, side] of Object.entries(COUNCIL.critics)) {
         const critic = yield* agent(`${key}/critic/${name}`, {
           ...options,
@@ -1322,7 +1322,7 @@ Write paper/refs.bib with one entry for each of these papers: exact title, autho
           brief: brief(side, COUNCIL.rules),
           returns: Critique,
         });
-        critics.push({ name, thread: critic.thread, problems: critic.value.problems });
+        critics.push({ name, thread: critic.thread, accept: critic.value.accept, problems: critic.value.problems });
         yield* remember(`${key}/critic/${name}`, `Council on the paper: ${name}`, {
           summary: [critic.value.summary, ...critic.value.problems.map(({ severity, problem }) => `- ${severity}: ${problem}`)].join("\n"),
           decisions: [],
@@ -1333,7 +1333,7 @@ Write paper/refs.bib with one entry for each of these papers: exact title, autho
         .flatMap(({ name, problems }) => problems.map((problem) => ({ name, problem })))
         .map((entry, index) => ({ ...entry, id: index + 1 }));
       const votes = new Map<number, Array<{ stands: boolean; reason: string }>>();
-      const late: Array<typeof Problem.Type> = [];
+      const late: Array<{ name: string; problem: typeof Problem.Type }> = [];
       for (const { name, thread } of critics) {
         const others = raised.filter((entry) => entry.name !== name);
         const heard = yield* agent(`${key}/answer/${name}`, {
@@ -1342,17 +1342,18 @@ Write paper/refs.bib with one entry for each of these papers: exact title, autho
           brief: `${COUNCIL.answer}\n\n${JSON.stringify(others.map(({ id, problem }) => ({ id, ...problem })), null, 2)}`,
           returns: CrossExamination,
         });
-        for (const { id, stands, reason } of heard.value.verdicts)
+        const said = new Map(heard.value.verdicts.map((verdict) => [verdict.id, verdict]));
+        for (const { id, stands, reason } of said.values())
           if (others.some((entry) => entry.id === id)) votes.set(id, [...(votes.get(id) ?? []), { stands, reason }]);
-        late.push(...heard.value.missed);
+        late.push(...heard.value.missed.map((problem) => ({ name, problem })));
       }
       // One that every other critic refutes is dropped. Where they disagree, the writer hears both.
       const against = (id: number) => (votes.get(id) ?? []).filter(({ stands }) => !stands);
-      const held = raised.filter(({ id }) => against(id).length === 0 || against(id).length < (votes.get(id) ?? []).length);
+      const held = raised.filter(({ id }) => against(id).length < critics.length - 1);
       const dropped = raised.filter((entry) => !held.includes(entry));
       const all = [
         ...held.map(({ id, problem }) => ({ ...problem, objections: against(id).map(({ reason }) => reason) })),
-        ...late.map((problem) => ({ ...problem, objections: [] })),
+        ...late.map(({ problem }) => ({ ...problem, objections: [] })),
       ].sort((left, right) => left.severity.localeCompare(right.severity));
       yield* remember(`${key}/held`, "What holds of the council's criticism", {
         summary: all.map(({ severity, place, problem }) => `- ${severity}, ${place}: ${problem}`).join("\n") || "Nothing.",
@@ -1360,7 +1361,7 @@ Write paper/refs.bib with one entry for each of these papers: exact title, autho
         next: all.length > 0 ? "Answer the council." : "Continue after the council.",
       });
       if (all.length === 0) {
-        council = { accepted: critics.length, of: critics.length, open: [] };
+        council = { accepted: critics.filter(({ accept }) => accept).length, of: critics.length, open: [] };
         return;
       }
       for (let round = 1; round <= FIXES; round++) {
@@ -1379,7 +1380,7 @@ Write paper/refs.bib with one entry for each of these papers: exact title, autho
         yield* previewed(key)(round + 1);
         const checks: Array<typeof Recheck.Type> = [];
         for (const { name, thread } of critics) {
-          const own = all.filter((problem) => held.some((entry) => entry.name === name && entry.problem.problem === problem.problem));
+          const own = all.filter((problem) => [...held, ...late].some((entry) => entry.name === name && entry.problem.problem === problem.problem));
           const again = yield* agent(`${key}/check/${name}/${round}`, {
             thread,
             timeout: options.timeout,

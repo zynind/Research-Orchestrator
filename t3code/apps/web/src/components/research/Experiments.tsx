@@ -27,9 +27,10 @@ function useRunFile(
   folder: string | null,
   experiment: ResearchExperiment,
   file: string,
+  wanted: boolean,
 ) {
   const query = useEnvironmentQuery(
-    folder === null || experiment.state === "planned"
+    folder === null || !wanted
       ? null
       : projectEnvironment.readFile({
           environmentId,
@@ -129,9 +130,10 @@ function ExperimentRow({
     const timer = setInterval(() => setNow(Date.now()), REFRESH_MS);
     return () => clearInterval(timer);
   }, [running]);
+  const succeeded = experiment.state === "succeeded";
   // Numbers of a run that has not succeeded are not results.
-  const contents = useRunFile(environmentId, folder, experiment, "metrics.json");
-  const numbers = experiment.state === "succeeded" ? numbersIn(contents) : [];
+  const contents = useRunFile(environmentId, folder, experiment, "metrics.json", succeeded);
+  const numbers = succeeded ? numbersIn(contents) : [];
   const states: Record<ResearchExperiment["state"], string> = {
     planned: gt({ context: "experiment state" })`Planned`,
     running: gt({ context: "experiment state" })`Running`,
@@ -229,7 +231,7 @@ function ExperimentDetail({
   readonly experiment: ResearchExperiment;
   readonly numbers: ReadonlyArray<readonly [string, number]>;
 }) {
-  const log = useRunFile(environmentId, folder, experiment, "log.txt");
+  const log = useRunFile(environmentId, folder, experiment, "log.txt", experiment.detail === "");
   // A failure already carries the end of its log.
   const end = experiment.detail || (log ?? "").trimEnd().split("\n").slice(-LOG_LINES).join("\n");
   return (

@@ -449,3 +449,19 @@ test("a paper that was reviewed before there was a council is not judged again",
   assert.ok(existsSync(result.pdf), String(result));
   assert.ok(![...names].some((name) => name.startsWith("paper/council/critic")));
 });
+
+test("one critic alone cannot drop a problem, and one that is not content is not counted as content", async () => {
+  const problem = (text: string) => ({ severity: "blocking", place: "Results", problem: text, evidence: "seen", fix: "repair" });
+  const refuse = (id: number) => ({ id, stands: false, reason: "no" });
+  const { briefs } = await play({
+    agents: {
+      "paper/council/critic/evidence": { summary: "weak", accept: false, problems: [problem("Leak")] },
+      // The other one forgets to vote, and this one votes twice.
+      "paper/council/answer/story": { verdicts: [refuse(1), refuse(1)], missed: [problem("No closest work")] },
+    },
+  });
+  assert.match(briefs["paper/council/fix/1"], /Leak/);
+  assert.match(briefs["paper/council/check/story/1"], /No closest work/, "who found it also checks it");
+  const calm = await play({ agents: { "paper/council/critic/story": { summary: "dull", accept: false, problems: [] } } });
+  assert.match(calm.asked["approve-paper/1"].data.body, /2 of 3 critics would accept/);
+});

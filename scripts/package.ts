@@ -106,8 +106,7 @@ async function latexPackages(): Promise<string> {
 
 async function pack(target: Target, latex: Promise<string>) {
   const spec = TARGETS[target];
-  const exe = spec.platform === "win" ? ".exe" : "";
-  const work = mkdtempSync(join(tmpdir(), "package-"));
+    const work = mkdtempSync(join(tmpdir(), "package-"));
   try {
     const stage = join(work, "Research-Orchestrator");
     const app = join(stage, "app");

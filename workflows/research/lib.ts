@@ -209,6 +209,10 @@ export function remember(project: string, entry: Entry): void {
 export const remembered = (project: string, key: string): boolean =>
   (readJson(memory(project, "log.json")) ?? []).some((entry: Entry) => entry.key === key);
 
+/** Whether the paper is written or its writer is at work, which begins with the outline. */
+export const paperBegun = (project: string): boolean =>
+  remembered(project, "paper") || existsSync(memory(project, "outline.md"));
+
 const SKIPPED = new Set([".git", ".research", ".venv", "node_modules", "__pycache__"]);
 const sha256 = (content: string | Buffer) => createHash("sha256").update(content).digest("hex");
 
@@ -219,6 +223,8 @@ function filesIn(root: string, folder = root): ReadonlyArray<string> {
   return entries.flatMap((entry) => {
     if (SKIPPED.has(entry.name)) return [];
     const path = join(folder, entry.name);
+    // A link to a folder is not followed, and one to nothing is no file.
+    if (entry.isSymbolicLink() && !statSync(path, { throwIfNoEntry: false })?.isFile()) return [];
     return entry.isDirectory() ? filesIn(root, path) : [relative(root, path)];
   });
 }
@@ -439,7 +445,8 @@ export async function launch(
         `export RESEARCH_RUN_DIR="$PWD/${at}" PYTHONUTF8=1 PYTHONUNBUFFERED=1`,
         `timeout ${Math.ceil(experiment.maxHours * 3600)} sh -c ${posix(experiment.command)} >> ${at}/log.txt 2>&1 & job=$!`,
         `( while :; do date +%s > ${at}/beat && mv ${at}/beat ${at}/heartbeat; [ "$(cat ${at}/stop 2>/dev/null)" = ${attempt} ] && kill $job; sleep 5; done ) & beat=$!`,
-        `wait $job; code=$?; kill $beat; echo $code > ${at}/exit`,
+        // One that only seemed lost must not speak for the attempt that took its place.
+        `wait $job; code=$?; kill $beat; [ "$(cat ${at}/attempt)" = ${attempt} ] && echo $code > ${at}/exit; true`,
         "",
       ].join("\n"),
     );
@@ -625,6 +632,9 @@ export function leaderboard(
 }
 
 /** Splits proposed analyses into those whose files exist and those that would need new runs. */
+/** An agent on Windows may write a path its way. */
+const slashes = (path: string) => path.replaceAll("\\", "/");
+
 export function feasible<A extends { readonly files: ReadonlyArray<string> }>(
   project: string,
   analyses: ReadonlyArray<A>,
@@ -632,7 +642,7 @@ export function feasible<A extends { readonly files: ReadonlyArray<string> }>(
 ): { readonly accepted: ReadonlyArray<A>; readonly rejected: ReadonlyArray<A> } {
   const possible = analyses.filter(
     ({ files }) =>
-      files.length > 0 && files.every((file) => RESULT.test(file) && existsSync(join(project, file))),
+      files.length > 0 && files.every((file) => RESULT.test(slashes(file)) && existsSync(join(project, slashes(file)))),
   );
   const accepted = possible.slice(0, most);
   return { accepted, rejected: analyses.filter((analysis) => !accepted.includes(analysis)) };
@@ -722,16 +732,16 @@ export function checkFigures(project: string): ReadonlyArray<string> {
   const listed = readJson(memory(project, "analysis", "figures.json"));
   if (!Array.isArray(listed)) return ["analysis/figures.json is missing or is not a JSON array."];
   return figures.flatMap((figure) => {
-    const entry = listed.find(({ file } = {} as any) => String(file).replace(/^\.\//, "") === figure);
+    const entry = listed.find(({ file } = {} as any) => slashes(String(file)).replace(/^\.\//, "") === figure);
     if (!entry) return [`${figure} is not listed in analysis/figures.json.`];
-    if (!entry.script || !existsSync(join(project, String(entry.script))))
+    if (!entry.script || !existsSync(join(project, slashes(String(entry.script)))))
       return [`${figure}: its script ${entry.script ?? ""} does not exist.`];
     // A drawing of the method shows no data.
     if (entry.diagram === true) return [];
     const sources: ReadonlyArray<unknown> = Array.isArray(entry.sources) ? entry.sources : [];
     if (sources.length === 0) return [`${figure}: it names no result files as its sources.`];
     return sources
-      .map(String)
+      .map((source) => slashes(String(source)))
       .filter((source) => !RESULT.test(source) || !existsSync(join(project, source)))
       .map((source) => `${figure}: its source ${source} is not a file in .research/runs or .research/analysis.`);
   });

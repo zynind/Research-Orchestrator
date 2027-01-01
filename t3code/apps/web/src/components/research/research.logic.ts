@@ -249,6 +249,12 @@ export const experimentInText = (id: string) => inWords(id.replaceAll("-", " "))
 /** An experiment on its own, as in a table. */
 export const experimentName = (id: string) => readableName(id.replaceAll("-", " "));
 
+/** A command as a list. Quotes keep a path with spaces together, and are no part of it. */
+export const commandParts = (text: string): ReadonlyArray<string> =>
+  (text.match(/(?:"[^"]*"|'[^']*'|[^\s"'])+/g) ?? []).map((part) =>
+    part.replace(/"([^"]*)"|'([^']*)'/g, "$1$2"),
+  );
+
 /** `known` with one more entry for `text`, kept as one list item however many lines it has. */
 export const withInstruction = (known: string, text: string) =>
   `${known.trim() === "" ? "" : `${known.trimEnd()}\n`}- ${text.trim().replaceAll(/\r?\n/g, "\n  ")}\n`;

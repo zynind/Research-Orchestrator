@@ -43,6 +43,7 @@ import {
 import { ResearchWelcome } from "./ResearchWelcome";
 import {
   agentsReady,
+  commandParts,
   folderKey,
   modelLabel,
   RESEARCH_TOOLS,
@@ -200,7 +201,7 @@ function NewResearchForm({ environmentId, onStarted }: NewResearchProps) {
       language: language === OTHER ? otherLanguage.trim() : language,
       compute:
         compute === "ssh"
-          ? { kind: compute, command: ssh.trim().split(/\s+/), dir: dir.trim() }
+          ? { kind: compute, command: commandParts(ssh), dir: dir.trim() }
           : { kind: compute },
     };
     // The folder is the key, so a folder already being researched opens that run. One that ended

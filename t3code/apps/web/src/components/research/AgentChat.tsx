@@ -174,9 +174,10 @@ function useChatMenu(
       if (confirmed._tag === "Failure" || !confirmed.value) return;
     }
     const ref = scopeThreadRef(environmentId, ThreadId.make(threadId));
+    const there = readThreadShell(ref) !== null;
     const deleted = await deleteThread(ref);
     // A thread that is gone all the same only failed at cleaning up, which said so itself.
-    if (deleted._tag === "Failure" && readThreadShell(ref) !== null) {
+    if (deleted._tag === "Failure" && !(there && readThreadShell(ref) === null)) {
       if (isAtomCommandInterrupted(deleted)) return;
       toastManager.add({
         type: "error",

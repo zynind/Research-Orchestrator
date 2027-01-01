@@ -1,6 +1,6 @@
 // What the agent of the Control center uses to steer a study. app.mjs puts it on the agents' PATH as research-app.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -10,6 +10,13 @@ const [data, action, ...rest] = process.argv.slice(2);
 // An agent reads the reason, not where in this file it came from.
 process.on("uncaughtException", ({ message }) => {
   console.error(message);
+  // Nobody reads the output of these two: their task says that they failed.
+  if (action === "takeover" || action === "follow")
+    try {
+      study(rest[0]).close(rest[1], { failed: true, answer: message });
+    } catch {
+      // The study is out of reach too.
+    }
   process.exit(1);
 });
 
@@ -61,14 +68,16 @@ function modelFlags(text) {
   const [name, ...options] = text.trim().split(/\s+/);
   const cut = name.indexOf("/");
   const [provider, model] = [name.slice(0, cut), name.slice(cut + 1)];
-  const known = cut > 0 && models(model).some((each) => each.providerInstanceId === provider && each.models.some(({ id }) => id === model));
+  // The list is cut off after some matches; the app itself refuses a name it does not know.
+  const known = cut > 0 && models(model).some((each) => each.providerInstanceId === provider && (each.omittedModels > 0 || each.models.some(({ id }) => id === model)));
   if (!known) throw new Error(`There is no model "${name}". Write it as "research-app models" lists it.`);
   return ["--provider", provider, "--model", model, ...options.flatMap((option) => ["--option", option])];
 }
 function models(search) {
   const found = app(["thread", "models", ...(search ? [search] : [])]);
   if (found.status !== 0) throw new Error((found.stderr || found.stdout).trim());
-  return JSON.parse(found.stdout);
+  // One that is off, signed out, or not installed says so there.
+  return JSON.parse(found.stdout).filter(({ constraints }) => constraints.length === 0);
 }
 function workflow(...args) {
   const done = app(["workflow", ...args]);
@@ -89,23 +98,51 @@ function study(runId) {
   if (!project) throw new Error("This study has not read its folder yet.");
   const file = join(project, ".research/tasks.json");
   const read = () => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : []);
-  const write = (tasks) => {
+  /** Changes the list while no other command does: several agents may be started at once. */
+  const update = (change) => {
     mkdirSync(join(project, ".research"), { recursive: true });
-    writeFileSync(`${file}.next`, JSON.stringify(tasks, null, 2));
-    renameSync(`${file}.next`, file);
+    const lock = `${file}.lock`;
+    const until = Date.now() + 10_000;
+    for (;;)
+      try {
+        mkdirSync(lock);
+        break;
+      } catch (error) {
+        // One that was killed leaves its lock behind.
+        if (error.code !== "EEXIST" && error.code !== "EPERM") throw error;
+        if (Date.now() > until) break;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+      }
+    try {
+      const next = `${file}.${process.pid}.next`;
+      writeFileSync(next, JSON.stringify(change(read()), null, 2));
+      // Windows refuses the rename for a moment while the app reads the file.
+      for (let tries = 1; ; tries++)
+        try {
+          renameSync(next, file);
+          break;
+        } catch (error) {
+          if (tries === 40) throw error;
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+        }
+    } finally {
+      rmSync(lock, { recursive: true, force: true });
+    }
   };
   return {
     project, steps, read, ended: Boolean(found.endedAt),
     add(stage, title, threadId, by) {
       if (!(stage in LEADS)) throw new Error(`The stages are: ${Object.keys(LEADS).join(", ")}`);
-      const tasks = read();
-      const id = `task-${tasks.length + 1}`;
-      write([...tasks, { id, stage, title, threadId, by, startedAt: new Date().toISOString(), endedAt: null, failed: false }]);
+      let id;
+      update((tasks) => {
+        id = `task-${tasks.length + 1}`;
+        return [...tasks, { id, stage, title, threadId, by, startedAt: new Date().toISOString(), endedAt: null, failed: false }];
+      });
       return id;
     },
     change(id, change) {
       if (!read().some((task) => task.id === id)) throw new Error(`There is no ${id}.`);
-      write(read().map((task) => (task.id === id ? { ...task, ...change } : task)));
+      update((tasks) => tasks.map((task) => (task.id === id ? { ...task, ...change } : task)));
     },
     close(id, change) {
       this.change(id, { endedAt: new Date().toISOString(), ...change });
@@ -219,8 +256,17 @@ if (action === "list") {
   }
 } else if (action === "takeover" && text) {
   const at = study(run);
-  const { threadId, model: taker } = at.read().find(({ id }) => id === text);
-  const done = app(["thread", "send", threadId, "-", "--restart", "--wait", ...modelFlags(taker)], `${readFileSync(0, "utf8").trim()}
+  const { threadId, model: taker, stage, title } = at.read().find(({ id }) => id === text);
+  const instructions = readFileSync(0, "utf8").trim();
+  // It may have ended its turn meanwhile, and the program goes on with its files.
+  if (!at.ended && !at.steps.some((step) => step.threadId === threadId && step.status === "running")) {
+    const changed = app(["thread", "configure", threadId, ...modelFlags(taker)]);
+    if (changed.status !== 0) throw new Error((changed.stderr || changed.stdout).trim());
+    insert(at.project, stage, title, instructions);
+    at.change(text, { by: "workflow" });
+    process.exit(0);
+  }
+  const done = app(["thread", "send", threadId, "-", "--restart", "--wait", ...modelFlags(taker)], `${instructions}
 
 ---
 

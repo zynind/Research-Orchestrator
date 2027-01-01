@@ -20,7 +20,8 @@ import { readLocalApi } from "../../localApi";
 import { clientHostEnvironmentAtom } from "../../state/clientHostEnvironment";
 import { useServerConfigs } from "../../state/entities";
 import { projectEnvironment } from "../../state/projects";
-import { serverEnvironment } from "../../state/server";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { shellEnvironment } from "../../state/shell";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
@@ -85,9 +86,11 @@ export function useResearchActions(environmentId: EnvironmentId) {
     onError: (error) => void failed(gt`Failed to copy path`, error),
   });
 
-  const save = (runId: string, change: EntryChange) => {
+  const save = (runId: string, change: EntryChange, known?: WorkflowRunEntry) => {
     const next = Object.fromEntries(
-      Object.entries({ ...entries[runId], ...change }).filter(([, value]) => value !== undefined),
+      Object.entries({ ...(known ?? entries[runId]), ...change }).filter(
+        ([, value]) => value !== undefined,
+      ),
     ) as WorkflowRunEntry;
     update({
       workflowRunEntries: { [runId]: Object.keys(next).length === 0 ? null : next },
@@ -115,8 +118,11 @@ export function useResearchActions(environmentId: EnvironmentId) {
     save(runId, { chats: [threadId, ...chatsOf(entries[runId])], askThread: undefined });
 
   const removeChat = (runId: string, threadId: string) => {
-    const chats = chatsOf(entries[runId]).filter((chat) => chat !== threadId);
-    save(runId, { chats: chats.length === 0 ? undefined : chats, askThread: undefined });
+    // The person was asked first, and the entry may have changed meanwhile.
+    const now = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.settings;
+    const known = now?.workflowRunEntries[runId] ?? entries[runId];
+    const chats = chatsOf(known).filter((chat) => chat !== threadId);
+    save(runId, { chats: chats.length === 0 ? undefined : chats, askThread: undefined }, known);
   };
 
   const detailOf = async (node: WorkflowRunNode) => {

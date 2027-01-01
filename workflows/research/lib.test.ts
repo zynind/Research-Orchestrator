@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -61,6 +61,41 @@ for (const [name, make] of computes) {
     assert.match((await finish(dir, compute, "silent")).detail, /metrics\.json/);
   });
 }
+
+for (const [name, make] of computes) {
+  test(`${name}: an attempt that only seemed lost does not end the one that took its place`, { concurrency: true }, async () => {
+    const dir = project();
+    const compute = make(dir);
+    const run = (seconds: number) => ({
+      id: "twice",
+      command: `node -e "setTimeout(() => require('node:fs').writeFileSync(process.env.RESEARCH_RUN_DIR + '/metrics.json', '{}'), ${seconds * 1000})"`,
+      maxHours: 0.02,
+    });
+    await lib.launch(dir, compute, run(60), 1);
+    await sleep(1_500);
+    await lib.launch(dir, compute, run(8), 2);
+    assert.equal((await finish(dir, compute, "twice")).status, "succeeded");
+  });
+}
+
+test("a link that leads nowhere does not stop a study", async () => {
+  const dir = project();
+  writeFileSync(join(dir, "plan.md"), "# Plan");
+  try {
+    symlinkSync(join(dir, "gone"), join(dir, "latest"));
+  } catch {
+    return; // Windows allows links only to some accounts.
+  }
+  await lib.intake(dir, local);
+});
+
+test("paths as Windows writes them are understood, and ones that leave the folder are not", () => {
+  const dir = project();
+  mkdirSync(join(dir, ".research/runs/a"), { recursive: true });
+  writeFileSync(join(dir, ".research/runs/a/metrics.json"), "{}");
+  const kept = (file: string) => lib.feasible(dir, [{ files: [file] }], 4).accepted.length;
+  assert.deepEqual([".research\\runs\\a\\metrics.json", ".research\\runs\\..\\..\\secret"].map(kept), [1, 0]);
+});
 
 test("local: a run past its time limit is stopped", async () => {
   const dir = project();

@@ -55,7 +55,8 @@ export function FolderDialog({
                 <HouseIcon />
                 <T context="the user's home folder">Home</T>
               </Button>
-              {DRIVES.map((drive) => (
+              {/* Only Windows has them, and each is asked. */}
+              {(/^[a-z]:/i.test(folder ?? "") ? DRIVES : []).map((drive) => (
                 <Drive key={drive} environmentId={environmentId} drive={drive} onOpen={setAt} />
               ))}
             </div>

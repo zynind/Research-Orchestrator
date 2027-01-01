@@ -7,6 +7,7 @@ import {
   arrangeRuns,
   browsePath,
   chatsOf,
+  commandParts,
   dropRun,
   experimentInText,
   experimentName,
@@ -667,4 +668,18 @@ describe("agentsReady", () => {
     expect(agentsReady([provider("error"), provider("disabled", false)], none)).toBe("none");
     expect(agentsReady([], { defaultModelSelection: { model: "m" } as never })).toBe("ready");
   });
+});
+
+it("keeps a quoted part of an ssh command together", () => {
+  expect(
+    commandParts(`ssh -i "C:\\Users\\Jane Doe\\key" -o 'StrictHostKeyChecking no'  root@host`),
+  ).toEqual([
+    "ssh",
+    "-i",
+    "C:\\Users\\Jane Doe\\key",
+    "-o",
+    "StrictHostKeyChecking no",
+    "root@host",
+  ]);
+  expect(commandParts("ssh -p 22 root@host")).toEqual(["ssh", "-p", "22", "root@host"]);
 });
