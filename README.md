@@ -29,9 +29,121 @@ If your computer blocks it the first time, because the zip is not signed:
 2. **Design**: hypotheses, metrics, and decision rules are fixed before any result exists. *You approve.*
 3. **Experiments**: a pilot, then the main experiments. *You approve after the pilot.* Agents can propose additional experiments. When your plan asks to find or improve a method, an agent tries up to 8 ideas after the pilot, one at a time. The program picks the best validation score, and new runs then confirm it on the test data.
 4. **Analysis**: an agent from another provider proposes up to 4 further analyses of the finished runs. A program, not an agent, checks every number against the result files, and that every figure names its script and its data.
-5. **Paper**: the model of the Orchestrator first searches and reads the literature and collects the references. Another then plans the paper: the question and why it matters, the gap, the main answer, the contributions, the findings with their limits, and the figures and tables. It looks for the most interesting story that the results fully support, and a third agent reviews that. *You approve.* Only then the paper is written, in LaTeX and PDF. References are checked against Crossref and arXiv, also for retractions. Names from the code, such as files, variables, and settings, go back to the writer: the paper says what they mean. A reviewer looks at the finished pages and figures. Then a council of three critics on other models judges the paper, each alone and on its own side: the evidence, the figures and layout, and the story. They test each other's criticism without knowing whose it is, the writer has to answer what holds, and they look again. The model of the paper writer then edits the language, also when another one had to take over the writing. Another agent compares the result with the draft before, so that a revision loses nothing. *You approve*, and see how many critics would accept the paper and what they still doubt.
+5. **Paper**: the literature is reviewed, and the paper is planned as a story with one question and one answer. *You approve.* Then it is written in LaTeX and PDF, checked by the program, criticized by three other models, and edited. *You approve.*
 
-A model from another provider reviews each stage of work when one is available, and the other providers take turns. The Progress tab says when none was. A provider that did not work is checked again before each review and handover, so one you repair or sign in to joins by itself. When a provider fails or blocks a piece of work, such as with its content filter, one from another provider tries it next. The code is written and reviewed in three parts: data, methods, and pipeline. When the code changes after an experiment has run, the change is reviewed too, and the experiments it affects run again.
+## The whole flow
+
+A program, not an agent, leads the study. It starts one agent for each piece of work, runs the experiments, checks what can be counted, and keeps the shared memory in `.research/STATE.md`. So a study goes on after a restart, a usage limit, or an agent that fails. Yellow boxes wait for you, and green ones are checks by the program.
+
+```mermaid
+flowchart TD
+  folder([Folder with the research plan and data]) --> assess[Evaluate the plan, look at the data]
+  assess -->|something is missing| inputs{{You add it}} --> assess
+  assess --> design[Design: hypotheses, metrics, decision rules, experiments]
+  design --> rd[Review by another provider] --> ad{{You approve the design}}
+  ad --> code[Code in three parts: data, methods, pipeline. Each is reviewed]
+  code --> pilot[Pilot runs]
+  pilot -->|the plan asks for a better method| search[Up to 8 ideas, one at a time. The program ranks them]
+  search --> pa
+  pilot --> pa[Analysis of the pilot]
+  pa --> am{{You approve the main experiments}}
+  am --> main[Main experiments]
+  main --> an{Is this enough for a paper?}
+  an -->|a gap can be closed, at most 3 rounds| more[Supporting experiments] --> an
+  an --> further[Another provider proposes up to 4 further analyses]
+  further --> final[Final analysis and figures]
+  final --> num[/Every number and figure is compared with the result files/]
+  num --> lit[Literature review and references]
+  lit --> plan[Plan of the paper] --> ap{{You approve the story}}
+  ap --> paper[The paper: see below] --> done{{You approve the paper}} --> pdf([paper/main.pdf])
+  classDef you fill:#fde68a,stroke:#b45309,color:#111
+  classDef check fill:#bbf7d0,stroke:#15803d,color:#111
+  class inputs,ad,am,ap,done you
+  class num check
+```
+
+| Step | What happens | Who |
+| --- | --- | --- |
+| Evaluate the plan | Is the question clear, is the data there and readable, what is missing? Nothing is invented to fill a gap | first model of the order |
+| Design | Hypotheses, metrics, tests, and what each outcome would mean are fixed before any result exists | a new agent |
+| Code | Data, methods, and pipeline are written and reviewed one after the other. When code changes later, the change is reviewed, and the experiments it affects run again | one agent for all three parts, reviewed by others |
+| Experiments | The program starts each run, with a time limit. One that fails goes to an agent to repair, with the end of its log | program |
+| Analysis | After each round an agent judges whether the results carry a paper: what is the strongest answer, what would a critical reviewer miss, and which single experiment would close that gap | analyst |
+| Further analyses | Fresh eyes on the finished runs: what explains the results, and how far do they hold? | another provider |
+| Literature | The closest earlier work, what this study adds to it, and the source of every dataset, model, metric, and test. Only works that were opened are cited | the **Orchestrator** model |
+
+**Review.** After each of these steps a model of another provider checks the work against the files, not against what its author says. The author repairs what blocks, at most twice, and what is still open then is shown to you. The providers take turns. When none is available, an agent reviews its own work, and the Progress tab says so. When a provider fails or blocks a piece of work, such as with its content filter, another one tries it next.
+
+### From results to a paper
+
+An agent that is asked to "write the paper" lists what it did, in the order it did it. That is a report of experiments. So the paper gets a plan of its own first, and is written from that plan instead of from the experiments.
+
+```mermaid
+flowchart TD
+  results([Final analysis, literature, figures]) --> stories[Find at least three stories the results can carry]
+  stories --> choose[Choose the most interesting one that the evidence fully supports]
+  choose --> plan["Plan: question and why it matters, gap, main answer, contributions, findings with their limits, figures and tables"]
+  plan --> review[Another provider: does it claim too much, is the gap real, is there a better story?]
+  review --> you1{{You approve it, or ask for another story}}
+  you1 --> outline[Outline: one message for each section and paragraph]
+  outline --> draft[Draft, section by section, and its figures]
+  draft --> checks[/Numbers, figures, references, names from the code, and whether it compiles/]
+  checks -->|found something| draft
+  checks --> reviewer[A reviewer reads the source and looks at every page as an image]
+  reviewer --> council
+  subgraph council [Council of three critics]
+    direction LR
+    evidence[Evidence] ~~~ visuals[Figures and layout] ~~~ story[Story and reader]
+  end
+  council --> cross[They test each other's criticism without knowing whose it is]
+  cross -->|all but what both others refute| fix[The writer answers it, and they look again, at most twice]
+  fix --> language[The writer's model edits the language: how it is said, not what it says]
+  language --> compare[Another agent compares it with the draft before, and lost content comes back]
+  compare --> you2{{You approve it, or ask for changes}}
+  classDef you fill:#fde68a,stroke:#b45309,color:#111
+  classDef check fill:#bbf7d0,stroke:#15803d,color:#111
+  class you1,you2 you
+  class checks check
+```
+
+**1. The plan** is at most two pages in `.research/paper-plan.md`. It is the last cheap moment to change the paper, and you see it with the stories that were not chosen.
+
+| Part of the plan | What it has to hold |
+| --- | --- |
+| Question | The one question the paper answers, for whom it matters, and what goes wrong without an answer |
+| Gap | What the closest earlier work leaves open, by name |
+| Main answer | One or two sentences in plain words that someone could dispute, with at most one number |
+| Contributions | Two to four, each shown by the results. "We ran experiments" is none |
+| Findings | Three to five, the most important first, each with its evidence and its limit |
+| Figures and tables | Each serves one finding. The rest goes to the appendix |
+
+A negative result can be the story, when it teaches something. What was not fixed in advance stays exploratory, and a result that speaks against the answer belongs in the paper.
+
+**2. The writing guide** goes to the writer, the reviewers, and the Orchestrator. Read all of it in [`writing.ts`](workflows/research/writing.ts), or run `research-app writing`. In short:
+
+- One question and one answer hold title, abstract, introduction, results, and conclusion together.
+- The abstract has at most 200 words and two or three numbers.
+- Related work goes by theme, results go by finding, and each heading in the results states its finding.
+- Each paragraph has one message, in its first sentence. These sentences alone must form the argument.
+- Methods are called by what they do, never "Condition B" or "H1".
+- No code font and no names of files, variables, settings, or repository addresses: "the INDOMEME dataset", not `aiatums/INDOMEME`. The appendix may have one table for reproduction.
+- Every weakness that could change the answer is named.
+
+**3. The program checks** what an agent should not be trusted with, and sends it back to the writer:
+
+- Every result in the text is a macro that is filled from a result file. Agents type no result.
+- Every figure names the script that draws it and the data it shows.
+- Every reference is looked up in Crossref or arXiv: does it exist, is the title right, was it retracted?
+- Names from the code are found in the main text, and outside the one table in the appendix.
+- The paper compiles, without an undefined citation or reference.
+
+The reviewers also get hints that need judgement: an abstract that is too long, numbers typed by hand, labels of the plan, filler, lines that run into the margin, and the paper reduced to its headings and first sentences.
+
+**4. The council** is three critics on models other than the writer's. Each judges alone on one side. Then each tests the problems of the others against the source. A problem is dropped only when both others refute it, so one critic alone cannot silence another. You see how many of the three would accept the paper, and what they still doubt.
+
+**Who writes.** In Settings > Research you choose the **Orchestrator**, which leads the literature review and answers you, and the **Paper writer**, which writes the paper and edits its language. When the writer's provider stops in the middle, another one finishes the draft, and the writer's model still gets the last word on the language.
+
+What the checks cannot tell is whether the question is worth asking, whether the method fits it, and whether a cited paper says what the text claims in every detail. Read the paper, and open the references it depends on.
 
 ## What is in this repo
 
@@ -174,9 +286,11 @@ A small study has run from plan to paper with Claude Haiku 5.5 and GPT-6-Luna, w
 
 Written anew for this workflow; no code was copied.
 
-- [AI Scientist v3](https://github.com/SakanaAI/AI-Scientist-v3): the search for a better method, repeating and taking apart the winner, further analyses of finished runs, and the record of where each figure comes from.
+- [AI Scientist v3](https://github.com/SakanaAI/AI-Scientist-v3) by Sakana AI: comparing several stories before one is written, a paper that is not a diary of the experiments, the search for a better method, repeating and taking apart the winner, further analyses of finished runs, and the record of where each figure comes from.
 - [LLM Council](https://github.com/karpathy/llm-council): critics who judge alone, then each other's work without names.
-- [PaperOrchestra](https://github.com/Ar9av/PaperOrchestra): the check for retracted papers, the hints about the paper's source, the reviewer who attacks the main claim, and comparing drafts.
+- [PaperOrchestra](https://github.com/Ar9av/PaperOrchestra): what each section of a paper is for, one message for each paragraph, the check for retracted papers, the hints about the paper's source, the reviewer who attacks the main claim, and comparing drafts. Its advice not to admit technical weaknesses was left out on purpose.
+- [Research-Paper-Writing-Skills](https://github.com/Master-cai/Research-Paper-Writing-Skills): ideas for the structure of the writing guide.
+- The plan of the paper follows the advice of a university lecturer who read the first papers of this workflow and found them closer to reports of experiments.
 
 ## License
 
