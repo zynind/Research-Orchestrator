@@ -31,10 +31,13 @@ function useDocumentNames(): Record<ResearchDocument, string> {
   };
 }
 
+/** An agent can change a document at any time, also after the study. */
+const CHECK_MS = 5_000;
+
 function DocumentText({
   environmentId,
   folder,
-  document,
+  document: shown,
 }: {
   readonly environmentId: EnvironmentId;
   readonly folder: string | null;
@@ -47,14 +50,20 @@ function DocumentText({
           environmentId,
           input: {
             cwd: folder,
-            relativePath: RESEARCH_DOCUMENTS[document].path,
+            relativePath: RESEARCH_DOCUMENTS[shown].path,
             allowMissing: true,
           },
         }),
   );
   const { refresh } = file;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the document again each time it is opened, as the server does not tell when a file changes
-  useEffect(() => refresh(), [refresh]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls the document that is shown, as the server does not tell when a file changes
+  useEffect(() => {
+    refresh();
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") refresh();
+    }, CHECK_MS);
+    return () => clearInterval(timer);
+  }, [refresh]);
   if (file.data === null || file.data.exists === false) {
     return (
       <p role="status" className="text-sm text-muted-foreground">

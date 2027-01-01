@@ -11,7 +11,8 @@ import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const windows = process.platform === "win32";
-const LATEST = process.env.RESEARCH_RELEASE_URL ?? "https://api.github.com/repos/zynind/Research-Orchestrator/releases/latest";
+// A release gets the zip of each kind of computer as it is ready. This one always has the newest of every kind, and its label is its version.
+const LATEST = process.env.RESEARCH_RELEASE_URL ?? "https://api.github.com/repos/zynind/Research-Orchestrator/releases/tags/newest";
 const NAME = "Research-Orchestrator";
 const node = windows ? "node.exe" : "node";
 /** Everything about an update under way is here, on the same disk, so that a swap is only a rename. */
@@ -31,9 +32,11 @@ function clean(root) {
 async function newest(target) {
   const response = await fetch(LATEST, { headers: { "User-Agent": NAME }, signal: AbortSignal.timeout(20_000) });
   if (!response.ok) throw new Error(`GitHub answered ${response.status}.`);
-  const { tag_name: version, assets } = await response.json();
+  const { assets } = await response.json();
   const asset = assets.find(({ name }) => name === `${NAME}-${target}.zip`);
-  return asset === undefined ? null : { version, url: asset.browser_download_url, size: asset.size, digest: asset.digest };
+  // While a zip is replaced it is gone for a moment. What was known before stays.
+  if (!asset?.label) throw new Error("There is no zip for this computer now.");
+  return { version: asset.label, url: asset.browser_download_url, size: asset.size, digest: asset.digest };
 }
 
 async function download({ url, size, digest }, root, onPercent) {

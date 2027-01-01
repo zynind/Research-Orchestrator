@@ -50,7 +50,7 @@ if (existsSync(own)) {
   releases = createServer((request, response) => {
     if (request.url === "/zip") return createReadStream(zip).pipe(response);
     const name = `Research-Orchestrator-${target}.zip`;
-    response.end(JSON.stringify({ tag_name: version, assets: [{ name, size, digest, browser_download_url: `http://127.0.0.1:${releases.address().port}/zip` }] }));
+    response.end(JSON.stringify({ assets: [{ name, label: version, size, digest, browser_download_url: `http://127.0.0.1:${releases.address().port}/zip` }] }));
   });
   await new Promise((done) => releases.listen(0, "127.0.0.1", done));
 }

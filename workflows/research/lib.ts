@@ -919,14 +919,45 @@ async function findDoi(title: string): Promise<string | null> {
   return found?.DOI ?? null;
 }
 
-async function published(
-  entry: ReturnType<typeof bibEntries>[number],
-): Promise<{ readonly title: string; readonly retracted?: string | undefined } | null> {
-  const arxiv =
-    /(\d{4}\.\d{4,5})/.exec(entry.eprint ?? "")?.[1] ??
-    /arxiv[./](?:abs\/|pdf\/)?(\d{4}\.\d{4,5})/i.exec(`${entry.doi ?? ""} ${entry.url ?? ""}`)?.[1];
+type Published = { readonly title: string; readonly retracted?: string | undefined };
+type BibEntry = ReturnType<typeof bibEntries>[number];
+
+const arxivId = (entry: BibEntry) =>
+  /(\d{4}\.\d{4,5})/.exec(entry.eprint ?? "")?.[1] ??
+  /arxiv[./](?:abs\/|pdf\/)?(\d{4}\.\d{4,5})/i.exec(`${entry.doi ?? ""} ${entry.url ?? ""}`)?.[1];
+
+/** What a registry said about an id. A paper is checked after each change, and its references rarely change. */
+const ANSWER_MS = 6 * 3_600_000;
+const answers = new Map<string, { readonly at: number; readonly work: Published }>();
+const answered = (id: string) => {
+  const known = answers.get(id);
+  return known !== undefined && Date.now() - known.at < ANSWER_MS ? known.work : undefined;
+};
+const keep = (id: string, work: Published) => {
+  answers.set(id, { at: Date.now(), work });
+  return work;
+};
+
+/** Asks arXiv for all at once, as it wants few requests. One it leaves out is asked for alone later. */
+async function askArxiv(ids: ReadonlyArray<string>): Promise<void> {
+  const response = await fetch(`https://export.arxiv.org/api/query?max_results=${ids.length}&id_list=${ids.join(",")}`, {
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) return;
+  for (const [, entry = ""] of (await response.text()).matchAll(/<entry>([\s\S]*?)<\/entry>/g)) {
+    const id = /<id>[^<]*\/abs\/(\d{4}\.\d{4,5})/.exec(entry)?.[1];
+    const title = /<title>([\s\S]*?)<\/title>/.exec(entry)?.[1];
+    if (id && title) keep(`arxiv:${id}`, { title });
+  }
+}
+
+async function published(entry: BibEntry): Promise<Published | null> {
+  const arxiv = arxivId(entry);
   const doi = entry.doi?.replace(/^https?:\/\/(dx\.)?doi\.org\//, "");
   if (!arxiv && !doi) return null;
+  const id = arxiv ? `arxiv:${arxiv}` : `doi:${doi}`;
+  const known = answered(id);
+  if (known) return known;
   const response = await fetch(
     arxiv
       ? `https://export.arxiv.org/api/query?id_list=${arxiv}`
@@ -935,17 +966,20 @@ async function published(
   );
   if (response.status === 404) return { title: "" };
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  if (arxiv) return { title: /<entry>[\s\S]*?<title>([\s\S]*?)<\/title>/.exec(await response.text())?.[1] ?? "" };
+  if (arxiv) {
+    const title = /<entry>[\s\S]*?<title>([\s\S]*?)<\/title>/.exec(await response.text())?.[1] ?? "";
+    return title === "" ? { title } : keep(id, { title });
+  }
   const { message } = (await response.json()) as {
     message?: {
       title?: ReadonlyArray<string>;
       "updated-by"?: ReadonlyArray<{ readonly type: string; readonly DOI: string }>;
     };
   };
-  return {
+  return keep(id, {
     title: message?.title?.[0] ?? "",
     retracted: message?.["updated-by"]?.find(({ type }) => ["retraction", "withdrawal", "removal"].includes(type))?.DOI,
-  };
+  });
 }
 
 /** Checks that every cited key exists, that its DOI or arXiv id carries the cited title, and that it still stands. */
@@ -961,7 +995,11 @@ export async function checkCitations(
     .map((key) => `${key}: cited but absent from refs.bib.`);
   if (cited.size === 0) problems.push("The paper cites nothing.");
   const unchecked: string[] = [];
-  for (const entry of entries.filter((candidate) => cited.has(candidate.key))) {
+  const wanted = entries.filter((candidate) => cited.has(candidate.key));
+  const ids = [...new Set(wanted.flatMap((entry) => arxivId(entry) ?? []))].filter((id) => !answered(`arxiv:${id}`));
+  // Each is asked for alone when this fails.
+  if (ids.length > 1) await askArxiv(ids).catch(() => {});
+  for (const entry of wanted) {
     try {
       const work = await published(entry);
       if (work === null) {

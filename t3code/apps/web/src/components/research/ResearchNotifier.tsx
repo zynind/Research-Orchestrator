@@ -31,12 +31,19 @@ function Notifier({ environmentId }: { readonly environmentId: EnvironmentId }) 
   const news = loading || error !== null ? null : researchNews(nodes);
   // What was there when the app opened is shown by the list and is not news.
   const known = useRef<ReadonlySet<string> | null>(null);
+  const shown = useRef(new Map<string, ReturnType<typeof toastManager.add>>());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- plays sounds and shows notifications for runs that changed on the server
   useEffect(() => {
     if (news === null) return;
     const before = known.current;
     known.current = new Set([...(before ?? []), ...news.map(({ key }) => key)]);
     if (before === null) return;
+    // A question that was answered, or a study that goes on, needs the person no more.
+    for (const [key, toast] of shown.current) {
+      if (news.some((each) => each.key === key)) continue;
+      toastManager.close(toast);
+      shown.current.delete(key);
+    }
     for (const { key, runId, kind } of news) {
       if (before.has(key)) continue;
       const node = nodes.find(({ run }) => run.runId === runId);
@@ -71,6 +78,7 @@ function Notifier({ environmentId }: { readonly environmentId: EnvironmentId }) 
             },
           },
         });
+        shown.current.set(key, toast);
       }
       if (
         focused ||

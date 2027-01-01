@@ -412,9 +412,17 @@ function Paper({
     current,
   );
   const url = asset._tag === "Success" ? asset.url : null;
+  const missing = asset._tag !== "Success" && asset._tag !== "Loading";
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls the PDF that is shown, as the server does not tell when a file changes
   useEffect(() => {
-    if (url === null) return;
+    if (url === null) {
+      if (!missing) return;
+      // The first paper appears by itself too.
+      const timer = setInterval(() => {
+        if (document.visibilityState === "visible") setVersion(`missing ${Date.now()}`);
+      }, PAPER_CHECK_MS);
+      return () => clearInterval(timer);
+    }
     let shown: string | null = null;
     let left = false;
     const look = async () => {
@@ -430,7 +438,7 @@ function Paper({
       left = true;
       clearInterval(timer);
     };
-  }, [url]);
+  }, [url, missing]);
   if (asset._tag === "Success") {
     return (
       <Suspense fallback={<Note>{gt`Loading the paper…`}</Note>}>
@@ -446,7 +454,7 @@ function Paper({
   }
   return (
     <Note>
-      {asset._tag === "Loading" && folder !== null ? (
+      {asset._tag === "Loading" && folder !== null && !version.startsWith("missing") ? (
         <T>Loading the paper…</T>
       ) : (
         <T>No paper yet.</T>

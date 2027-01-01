@@ -42,6 +42,20 @@ const app = (args, input) =>
   spawnSync(process.execPath, [server, ...args, "--base-dir", data, ...(args[1] === "signal" ? [] : ["--json"])], {
     encoding: "utf8", windowsHide: true, maxBuffer: 2 ** 28, input,
   });
+/** As `workflow`, for reads that need not wait for each other: each starts the whole app. */
+const together = (...calls) =>
+  Promise.all(
+    calls.map(
+      (args) =>
+        new Promise((resolve, reject) => {
+          const child = spawn(process.execPath, [server, "workflow", ...args, "--base-dir", data, "--json"], { windowsHide: true });
+          let [out, error] = ["", ""];
+          child.stdout.setEncoding("utf8").on("data", (text) => (out += text));
+          child.stderr.setEncoding("utf8").on("data", (text) => (error += text));
+          child.on("error", reject).on("close", (code) => (code === 0 ? resolve(JSON.parse(out)) : reject(new Error((error || out).trim()))));
+        }),
+    ),
+  );
 /** The flags for a model written as research-app models lists it, such as "codex/gpt reasoningEffort=high". */
 function modelFlags(text) {
   const [name, ...options] = text.trim().split(/\s+/);
@@ -125,10 +139,10 @@ const [run, text, more, last, fresh, model] = rest;
 if (action === "list") {
   for (const each of workflow("list", "--limit", "50").filter(({ workflow: name }) => name === "research")) console.log(line(each));
 } else if (action === "status" && run) {
-  const { run: found, steps } = workflow("show", run);
+  const [{ run: found, steps }, questions] = await together(["show", run], ["questions"]);
   console.log(line(found));
   for (const step of steps.filter(({ status }) => status === "running")) console.log(`now: ${step.name} since ${step.startedAt}`);
-  const question = questionOf(run);
+  const question = questions.find((each) => each.runId === run);
   if (question) {
     console.log(`\nIt asks the person: ${question.request?.title}\n${question.request?.data?.body ?? ""}`);
     console.log(`\nChoices: ${choicesOf(question).join(" | ")}`);
