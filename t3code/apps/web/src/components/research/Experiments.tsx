@@ -140,6 +140,7 @@ function ExperimentRow({
     succeeded: gt({ context: "experiment state" })`Succeeded`,
     failed: gt({ context: "experiment state" })`Failed`,
     lost: gt({ context: "experiment state" })`Interrupted`,
+    stopped: gt({ context: "experiment state" })`Interrupted`,
   };
   const elapsed =
     experiment.startedAt === null || (experiment.endedAt === null && !running)

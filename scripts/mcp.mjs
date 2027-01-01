@@ -565,6 +565,8 @@ const ACTIONS = {
       const lines = readFileSync(file, "utf8").split("\n").slice(from_line - 1);
       let size = 0;
       const shown = lines.filter((line) => (size += line.length + 1) <= 40_000);
+      // A log with a progress bar can be one line that is longer than all that fits.
+      if (shown.length === 0 && lines.length > 0) return `${lines[0].slice(0, 40_000)}\n[Line ${from_line} is cut here. The next one is line ${from_line + 1}.]`;
       return `${shown.join("\n")}${shown.length < lines.length ? `\n[It goes on at line ${from_line + shown.length}.]` : ""}`;
     },
   },

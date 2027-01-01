@@ -218,6 +218,17 @@ function ResearchRun({
   useEffect(() => {
     if (tab === "progress") refresh();
   }, [tab, refresh]);
+  const { entries, markSeen } = useResearchActions(environmentId);
+  const leave = useRef<(left: string) => void>(() => undefined);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps what leaving the study needs, as its clean-up runs with the values of the last render
+  useEffect(() => {
+    leave.current = (left) => {
+      if (left === runId && entries[runId]?.seenAt !== "") markSeen(node);
+    };
+  });
+  // What the study did while it was open was in view, however the person leaves it.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- notes on the server that the study was seen when its page closes
+  useEffect(() => () => leave.current(runId), [runId]);
   const show = (next: Tab) => go({ run: runId, ...(next === "chat" ? {} : { tab: next }) });
 
   return (
@@ -288,6 +299,7 @@ function ResearchRun({
                 steps={steps}
                 turns={turns}
                 tasks={tasks}
+                endedAt={node.run.endedAt}
                 loading={detail.data === null && detail.error === null}
                 onOpenThread={(thread) => go({ run: runId, thread })}
               />
@@ -329,7 +341,7 @@ function ResearchRun({
             <Experiments
               environmentId={environmentId}
               folder={folder}
-              experiments={researchExperiments(steps)}
+              experiments={researchExperiments(steps, node.run.endedAt)}
             />
           ) : (
             <ResearchDocuments environmentId={environmentId} folder={folder} steps={steps} />

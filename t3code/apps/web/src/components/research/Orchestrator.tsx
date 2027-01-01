@@ -7,7 +7,7 @@ import { createModelSelection, pickModelSelection } from "@t3tools/shared/model"
 import { autoRouteChain, pickRoute, withWorkflowRoute } from "@t3tools/shared/usageLimits";
 import { T, useGT, useMessages } from "gt-react";
 import { ArrowUpIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { cn, newMessageId, newThreadId } from "../../lib/utils";
@@ -71,6 +71,14 @@ export function NewOrchestratorChat({
   const unsent = useUnsentChat(environmentId, runId);
   const request = unsent.prompt;
   const box = useRef<HTMLTextAreaElement>(null);
+  const open = useRef<string | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- notes which study is open, for a message that is still being sent when the person leaves
+  useEffect(() => {
+    open.current = runId;
+    return () => {
+      open.current = null;
+    };
+  }, [runId]);
   const route = withWorkflowRoute(settings, providers);
   const usable = pickRoute({
     chain: [settings.workflowOrchestratorModel, ...autoRouteChain(route)].filter(
@@ -137,7 +145,7 @@ export function NewOrchestratorChat({
     setStarting(false);
     unsent.clear();
     addChat(runId, threadId);
-    onStarted(threadId);
+    if (open.current === runId) onStarted(threadId);
   };
   const examples = ended
     ? [gt`Summarize the results`, gt`Improve the writing of the paper`, gt`Run another experiment`]

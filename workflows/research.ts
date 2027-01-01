@@ -1272,6 +1272,9 @@ Write paper/refs.bib with one entry for each of these papers: exact title, autho
         `${key}/compile`,
         writer.thread,
         async () => {
+          // A claim added for a repair gets its macro here; without it the paper does not compile.
+          const wrong = lib.checkClaims(project, metrics);
+          if (wrong.length > 0) return wrong;
           const { pdf, log } = await lib.compilePaper(project);
           return pdf === null ? [log] : lib.codeInPaper(project);
         },

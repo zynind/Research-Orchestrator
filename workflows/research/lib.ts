@@ -241,6 +241,16 @@ async function archive(project: string): Promise<void> {
   mkdirSync(target, { recursive: true });
   // A paper folder that no agent wrote is the person's own template.
   const paper = log?.some(({ key }) => key === "paper") ? [join(project, "paper")] : [];
+  if (paper.length === 0) {
+    // In the person's own paper folder, only what the agents put there goes.
+    const listed = readJson(memory(project, "analysis", "figures.json"));
+    for (const name of ["numbers.tex", ...(Array.isArray(listed) ? listed : []).map(({ file } = {} as any) => slashes(String(file)).replace(/^(?:\.\/)?paper\//, ""))]) {
+      const from = join(project, "paper", name);
+      if (name.includes("..") || !existsSync(from)) continue;
+      mkdirSync(dirname(join(target, "paper", name)), { recursive: true });
+      renameSync(from, join(target, "paper", name));
+    }
+  }
   // The log goes last: while it is there, a move that was interrupted starts again.
   const left = readdirSync(memory(project))
     .filter((name) => !["archive", "instructions.md", "log.json"].includes(name))
@@ -524,6 +534,9 @@ export async function stopAll(project: string, compute: Compute): Promise<void> 
 export function outcome(project: string, id: string, exitCode: number, timedOut = false): RunState {
   const dir = runDir(project, id);
   const log = tail(join(dir, "log.txt"));
+  // What a run wrote before it failed is no result, so no number of the paper may come from it.
+  if ((timedOut || exitCode !== 0) && existsSync(join(dir, "metrics.json")))
+    renameSync(join(dir, "metrics.json"), join(dir, "metrics.failed.json"));
   if (timedOut) return { status: "failed", detail: `Stopped at its time limit.\n${log}` };
   if (exitCode !== 0) return { status: "failed", detail: `Exit code ${exitCode}.\n${log}` };
   if (readJson(join(dir, "metrics.json")) === null)
@@ -755,8 +768,8 @@ const paperSource = (project: string) => {
 };
 const citedKeys = (source: string) =>
   new Set(
-    [...source.matchAll(/\\[a-zA-Z]*cite[a-zA-Z]*\*?(?:\[[^\]]*\])*\{([^}]+)\}/g)].flatMap((match) =>
-      match[1]!.split(",").map((key) => key.trim()),
+    [...source.matchAll(/\\(?!(?:set)?citestyle)[a-zA-Z]*cite[a-zA-Z]*\*?(?:\[[^\]]*\])*\{([^}]+)\}/g)].flatMap((match) =>
+      match[1]!.split(",").map((key) => key.trim()).filter((key) => key !== "*"),
     ),
   );
 
@@ -765,7 +778,8 @@ function wholeText(project: string): string {
   const files = new Map(paperSource(project).map(({ file, text }) => [file.replaceAll("\\", "/"), text]));
   const inlined = (file: string, seen: ReadonlyArray<string>): string =>
     (files.get(file) ?? "").replace(/\\(?:input|include)\{([^}]+)\}/g, (_, name: string) => {
-      const inner = name.endsWith(".tex") ? name : `${name}.tex`;
+      const path = name.trim().replace(/^(?:\.\/)+/, "");
+      const inner = path.endsWith(".tex") ? path : `${path}.tex`;
       return inner === "numbers.tex" || seen.includes(inner) ? "" : inlined(inner, [...seen, inner]);
     });
   return inlined("main.tex", ["main.tex"]).replace(/^[\s\S]*?\\begin\{document\}/, "");
@@ -925,7 +939,8 @@ const words = (title: string) =>
       .replace(/<[^>]+>|\\[a-zA-Z]+/g, " ")
       .toLowerCase()
       .normalize("NFKD")
-      .match(/[a-z0-9]{2,}/g) ?? [],
+      .replace(/\p{M}/gu, "")
+      .match(/[\p{L}\p{N}]{2,}/gu) ?? [],
   );
 export function sameTitle(left: string, right: string): boolean {
   const [a, b] = [words(left), words(right)];
@@ -1087,7 +1102,11 @@ export async function compilePaper(
   if (code !== 0) return { pdf: null, log: output.slice(-LOG_TAIL) };
   // tectonic exits cleanly with undefined references and with letters its font does not have, which
   // the PDF then leaves out; only the TeX log names them.
-  const tex = readFileSync(join(paper, "main.log"), "utf8").replace(/\r?\n/g, " ");
+  const tex = readFileSync(join(paper, "main.log"), "utf8")
+    .replace(/\r\n/g, "\n")
+    // TeX breaks its lines after 79 letters, also within a word.
+    .replace(/(?<=^.{79})\n/gm, "")
+    .replace(/\n/g, " ");
   const missing = [
     ...(tex.match(/(?:Citation|Reference) \S+ (?:on page \S+ )?undefined/g) ?? []),
     // TikZ reads its input in the nullfont, where nothing is meant to show.

@@ -3,6 +3,7 @@ import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type {
   OrchestrationV2Command,
   OrchestrationV2Run,
+  OrchestrationV2ThreadShell,
   OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import type { ServerSettings } from "@t3tools/contracts/settings";
@@ -13,7 +14,7 @@ import * as DateTime from "effect/DateTime";
 /** Failures older than this were left by the user before auto route could act on them. */
 export const ROUTE_WINDOW_MS = 6 * 60 * 60 * 1000;
 /** How long a refusal without a reset time keeps its model out of the rotation. */
-const UNKNOWN_RESET_MS = 30 * 60 * 1000;
+export const UNKNOWN_RESET_MS = 30 * 60 * 1000;
 
 /** The runs auto route looks back over to see which models already refused this thread. */
 export const ROUTE_RUN_LOOKBACK = 12;
@@ -80,6 +81,33 @@ export function routeCommand(input: {
     createdBy: "agent",
     creationSource: "server",
   };
+}
+
+/**
+ * What a workflow's step does about a turn refused for usage: wait for auto route, begin anew
+ * because auto route is done with it, or stay stopped because the person wants that.
+ */
+export function afterRefusal(
+  shell: Pick<
+    OrchestrationV2ThreadShell,
+    "archivedAt" | "latestRunId" | "lastErrorClass" | "limitRecovery"
+  > | null,
+  runId: RunId,
+  /** When auto route no longer looks at the turn. */
+  untilMs: number,
+  nowMs: number,
+): "wait" | "over" | "stopped" {
+  const recovery = shell?.limitRecovery;
+  const disarmed = recovery?.runId === runId && !recovery.autoResume;
+  if (disarmed && recovery.requestId !== undefined) return "stopped";
+  return shell === null ||
+    shell.archivedAt !== null ||
+    shell.latestRunId !== runId ||
+    shell.lastErrorClass !== "usage_limit" ||
+    disarmed ||
+    nowMs > untilMs
+    ? "over"
+    : "wait";
 }
 
 /** The newest run that carries on `runId` after a usage limit, or that run itself. */

@@ -19,7 +19,9 @@ import { ProjectFavicon } from "../ProjectFavicon";
 import { WORKFLOW_TONE_TEXT } from "../workflows/WorkflowRunProgress";
 import { useAgentLabel } from "./AgentChat";
 import { AgentIcon } from "./AgentIcon";
-import { researchFolder, workAtHand } from "./research.logic";
+import { addedWork, researchFolder, workAtHand } from "./research.logic";
+
+import { useStudyTasks } from "./useStudyTasks";
 import { Elapsed, WorkingIcon } from "./Working";
 
 /** A study in the list: its folder and state, its title, and what is being done now. */
@@ -49,6 +51,9 @@ export function RunCard({
   const project = folder === null ? undefined : findProjectByPath(projects, folder);
   const state = workflowRunState(node, m);
   const work = workAtHand(node.run, steps, state.tone === "working");
+  const tasks = useStudyTasks(environmentId, node.run.runId, folder);
+  const added = node.run.endedAt === null ? null : addedWork(tasks);
+  const since = work?.since ?? added?.startedAt;
   const agent = steps.findLast(({ kind, status }) => kind === "agent" && status === "running");
   return (
     <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-left">
@@ -69,13 +74,13 @@ export function RunCard({
             className="size-2 shrink-0 rounded-full bg-primary"
           />
         ) : null}
-        {work === null ? (
+        {since === undefined ? (
           <span className={cn("shrink-0", WORKFLOW_TONE_TEXT[state.tone])}>{state.word}</span>
         ) : (
           <span className="flex shrink-0 items-center gap-1 font-medium text-info-foreground">
             <WorkingIcon />
             <T>Working</T>
-            <Elapsed environmentId={environmentId} since={work.since} />
+            <Elapsed environmentId={environmentId} since={since} />
           </span>
         )}
       </span>
@@ -89,11 +94,13 @@ export function RunCard({
         <span className="min-w-0 flex-1 truncate">
           {work !== null
             ? nameOf(work)
-            : node.run.status === "completed" && node.run.endedAt !== null
-              ? new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(
-                  new Date(node.run.endedAt),
-                )
-              : workflowRunNow(node, m)}
+            : added !== null
+              ? added.title
+              : node.run.status === "completed" && node.run.endedAt !== null
+                ? new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(
+                    new Date(node.run.endedAt),
+                  )
+                : workflowRunNow(node, m)}
         </span>
         {work === null || agent === undefined ? null : (
           <AgentIcon

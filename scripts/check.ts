@@ -81,7 +81,7 @@ if (tests.size > 0) run("tests of the changed files", vp, ["test", "run", ...tes
 if (changed.some((file) => file.startsWith("workflows/"))) {
   run("research workflow", "--test", ["workflows/research/lib.test.ts", "workflows/research/flow.test.ts"], root);
 }
-if (changed.some((file) => file.startsWith("scripts/"))) run("MCP server", "--test", ["scripts/mcp.test.ts"], root);
+if (changed.some((file) => file.startsWith("scripts/"))) run("MCP server", "--test", ["scripts/mcp.test.ts", "scripts/control.test.ts"], root);
 
 console.log(failed.length === 0 ? `\nAll checks passed for ${changed.length} changed files.` : `\nFailed:\n- ${failed.join("\n- ")}`);
 process.exitCode = failed.length === 0 ? 0 : 1;

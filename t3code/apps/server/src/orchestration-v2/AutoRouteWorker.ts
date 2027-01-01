@@ -178,7 +178,9 @@ const makeSweep = Effect.gen(function* () {
         thread.archivedAt === null &&
         thread.settledOverride !== "settled" &&
         thread.latestRunCompletedAt != null &&
-        nowMs - DateTime.toEpochMillis(thread.latestRunCompletedAt) < ROUTE_WINDOW_MS,
+        // A study waits for usage as long as it takes, also for a weekly limit.
+        (thread.lineage.workflowStep === true ||
+          nowMs - DateTime.toEpochMillis(thread.latestRunCompletedAt) < ROUTE_WINDOW_MS),
     );
     const work = [
       ...limited.flatMap((thread) =>

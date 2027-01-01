@@ -95,6 +95,11 @@ describe("workflow route", () => {
     ]);
   });
 
+  it("makes the work of a single subscription wait for its reset", () => {
+    expect(names(withWorkflowRoute(unset, [claude]))).toEqual(["opus-test"]);
+    expect(names(withWorkflowRoute(unset, []))).toEqual([]);
+  });
+
   it("leaves a sign-in that bills per use to the person", () => {
     for (const type of ["apiKey", "bedrock", "customEndpoint"]) {
       const paid = { ...claude, auth: { status: "authenticated" as const, type } };

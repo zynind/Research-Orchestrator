@@ -9,7 +9,7 @@ import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { formatShortTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { useAgentLabel } from "./AgentChat";
-import { workAtHand } from "./research.logic";
+import { addedWork, workAtHand, type StudyTask } from "./research.logic";
 import { Elapsed, WorkingIcon } from "./Working";
 
 /** Whether the study is done, at work, or waiting for the person, and what they can do now. */
@@ -17,6 +17,7 @@ export function StudyStatus({
   environmentId,
   node,
   steps,
+  tasks,
   onReview,
   onExperiments,
   onPaper,
@@ -24,6 +25,7 @@ export function StudyStatus({
   readonly environmentId: EnvironmentId;
   readonly node: WorkflowRunNode;
   readonly steps: ReadonlyArray<WorkflowStep>;
+  readonly tasks: ReadonlyArray<StudyTask>;
   readonly onReview: () => void;
   readonly onExperiments: () => void;
   readonly onPaper: () => void;
@@ -66,13 +68,29 @@ export function StudyStatus({
       </Button>,
     );
   }
+  const openPaper = (
+    <Button size="sm" className="ms-auto" onClick={onPaper}>
+      <T>Open paper</T>
+    </Button>
+  );
+  const added = node.run.endedAt === null ? null : addedWork(tasks);
+  if (added !== null) {
+    return row(
+      <WorkingIcon />,
+      gt`Working on: ${{ work: added.title }}`,
+      <>
+        <span className="shrink-0 text-xs text-muted-foreground">
+          <Elapsed environmentId={environmentId} since={added.startedAt} />
+        </span>
+        {status === "completed" ? openPaper : null}
+      </>,
+    );
+  }
   if (status === "completed") {
     return row(
       <CircleCheckIcon aria-hidden className="size-4 shrink-0 text-success-foreground" />,
       gt`The research is finished`,
-      <Button size="sm" className="ms-auto" onClick={onPaper}>
-        <T>Open paper</T>
-      </Button>,
+      openPaper,
     );
   }
   if (node.run.endedAt !== null) {

@@ -35,7 +35,12 @@ import * as Schema from "effect/Schema";
 
 import * as OrchestrationMcp from "../mcp/OrchestratorMcpService.ts";
 import { OrchestratorCommandRejectedError } from "../orchestration-v2/Orchestrator.ts";
-import { isAutoRouted, latestUsageContinuation } from "../orchestration-v2/autoRoute.ts";
+import {
+  afterRefusal,
+  isAutoRouted,
+  latestUsageContinuation,
+  UNKNOWN_RESET_MS,
+} from "../orchestration-v2/autoRoute.ts";
 import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -61,6 +66,8 @@ import { withoutRoutineSpans } from "@t3tools/shared/observability";
 const WAIT_SLICE = Duration.minutes(10);
 // Auto route sweeps every few seconds, so a limited turn's continuation shows up soon after.
 const ROUTE_POLL = Duration.seconds(5);
+/** Auto route gets this long after a limit ended to carry the turn on. */
+const LIMIT_GRACE_MS = 3 * 60_000;
 const ISSUE_LINK_TIMEOUT = Duration.seconds(30);
 
 // A message refused before it was stored says why (such as its length), so the script can fix it.
@@ -227,26 +234,45 @@ const make = Effect.gen(function* () {
       Effect.mapError(failed("Could not read the thread's turns")),
     );
 
+  /** When auto route no longer looks at a turn that was refused for usage, with some time to spare. */
+  const limitEnds = Effect.fn("WorkflowAgentThreads.limitEnds")(function* (
+    threadId: ThreadId,
+    runId: RunId,
+  ) {
+    const { turnItems } = yield* threads
+      .getThreadRecords(threadId, ["turnItems"], {
+        turnItemRunId: runId,
+        turnItemTypes: ["error"],
+      })
+      .pipe(Effect.mapError(failed("Could not read the turn's failure")));
+    const resets = turnItems.flatMap((item) =>
+      item.type === "error" && item.failure.resetAt ? [Date.parse(item.failure.resetAt)] : [],
+    );
+    const now = yield* Clock.currentTimeMillis;
+    return Math.max(now, resets.at(-1) ?? now + UNKNOWN_RESET_MS) + LIMIT_GRACE_MS;
+  });
+
   /**
    * The turn that carries on one its provider refused for usage. Null when nothing will: the
-   * thread is not auto-routed, the turn failed for another reason, or someone stopped it.
+   * thread is not auto-routed, the turn failed for another reason, or its limit is over and the
+   * step has to begin anew. "stopped" when someone wants it to stay stopped.
    */
   const awaitRoute = Effect.fn("WorkflowAgentThreads.awaitRoute")(function* (
     threadId: ThreadId,
     runId: RunId,
   ) {
+    const until = yield* limitEnds(threadId, runId);
     while (true) {
       const next = latestUsageContinuation(yield* runsOf(threadId), runId);
       if (next !== runId) return next;
       const shell = yield* threads
         .getThreadShell(threadId)
         .pipe(Effect.mapError(failed("Could not read the thread")));
+      const then = afterRefusal(shell, runId, until, yield* Clock.currentTimeMillis);
+      if (then === "stopped") return then;
       if (
         shell === null ||
-        shell.archivedAt !== null ||
-        shell.latestRunId !== runId ||
-        shell.lastErrorClass !== "usage_limit" ||
-        (shell.limitRecovery?.runId === runId && !shell.limitRecovery.autoResume) ||
+        then === "over" ||
         !isAutoRouted(
           (yield* projectDefaults(shell.projectId)).defaults,
           shell.modelSelection,
@@ -415,6 +441,9 @@ const make = Effect.gen(function* () {
         if (run.status === "failed") {
           yield* recheckProviders(providers);
           const next = yield* awaitRoute(threadId, run.id);
+          if (next === "stopped") {
+            return { ending: "stopped" as const, detail: "stopped at a usage limit", reply: "" };
+          }
           if (next !== null) {
             turnRunId = next;
             continue;
@@ -523,7 +552,19 @@ const make = Effect.gen(function* () {
           ...(turnId === undefined ? {} : { runId: turnId, followRestart: true }),
         })
         .pipe(Effect.mapError(failed("Could not stop the thread")));
-      return stopped.type === "interrupt_requested" ? ("stopped" as const) : ("ended" as const);
+      if (stopped.type === "interrupt_requested") return "stopped" as const;
+      // A turn that waits for usage has ended already, and would go on at the reset. A settled
+      // thread does not.
+      if (shell.lastErrorClass === "usage_limit") {
+        yield* threads
+          .dispatch({
+            type: "thread.settle",
+            commandId: CommandId.make(`workflow:settle:${thread}:${target.turnId ?? ""}`),
+            threadId,
+          })
+          .pipe(Effect.mapError(failed("Could not stop the thread")));
+      }
+      return "ended" as const;
     }),
   });
   // Thread launches and sends are user work, not engine bookkeeping, so they are never sampled.

@@ -97,6 +97,15 @@ test("paths as Windows writes them are understood, and ones that leave the folde
   assert.deepEqual([".research\\runs\\a\\metrics.json", ".research\\runs\\..\\..\\secret"].map(kept), [1, 0]);
 });
 
+test("what a run wrote before it failed is no result", () => {
+  const dir = project();
+  mkdirSync(join(dir, ".research/runs/cut"), { recursive: true });
+  writeFileSync(join(dir, ".research/runs/cut/metrics.json"), '{"f1":0.9}');
+  for (let look = 0; look < 2; look++) assert.equal(lib.outcome(dir, "cut", 1).status, "failed");
+  assert.ok(!existsSync(join(dir, ".research/runs/cut/metrics.json")));
+  assert.ok(existsSync(join(dir, ".research/runs/cut/metrics.failed.json")));
+});
+
 test("local: a run past its time limit is stopped", async () => {
   const dir = project();
   await lib.launch(
@@ -185,6 +194,17 @@ test("citations are checked against Crossref and arXiv", async () => {
   assert.match(problems.join("\n"), /absent: cited but absent[\s\S]*wrong: its identifier belongs to "Attention/);
 });
 
+test("titles in any script are compared, and a style is no citation", async () => {
+  assert.ok(lib.sameTitle("\u57fa\u4e8e\u6df1\u5ea6\u5b66\u4e60\u7684\u7814\u7a76", "\u57fa\u4e8e\u6df1\u5ea6\u5b66\u4e60\u7684\u7814\u7a76"));
+  assert.ok(!lib.sameTitle("\u57fa\u4e8e\u6df1\u5ea6", "\u041c\u043e\u0434\u0435\u043b\u044c"));
+  assert.ok(lib.sameTitle("\u00c9tude sur la d\u00e9tection", "Etude sur la detection"));
+  const dir = project();
+  mkdirSync(join(dir, "paper"));
+  writeFileSync(join(dir, "paper/main.tex"), "\\citestyle{acmauthoryear}\\nocite{*}");
+  writeFileSync(join(dir, "paper/refs.bib"), "");
+  assert.deepEqual((await lib.checkCitations(dir)).problems, ["The paper cites nothing."]);
+});
+
 test("a retracted paper is reported, and a missing DOI is found by its exact title", async () => {
   const dir = project();
   mkdirSync(join(dir, "paper"));
@@ -247,6 +267,14 @@ test("the source of the paper is searched for what a reviewer should judge", () 
   ]);
 });
 
+test("a part that is included with ./ is read too", () => {
+  const dir = project();
+  mkdirSync(join(dir, "paper/sections"), { recursive: true });
+  writeFileSync(join(dir, "paper/main.tex"), "\\begin{document}\\input{./sections/method}\\end{document}");
+  writeFileSync(join(dir, "paper/sections/method.tex"), "We run train.py.");
+  assert.match(lib.codeInPaper(dir).join("\n"), /train\.py/);
+});
+
 test("names from the code stay out of the paper, but for one table in the appendix", () => {
   const dir = project();
   mkdirSync(join(dir, "paper"), { recursive: true });
@@ -307,6 +335,8 @@ test("the paper compiles, and an undefined citation is reported", async () => {
   assert.ok((await lib.compilePaper(dir)).pdf);
   write("Hello \\cite{nobody}.");
   assert.equal((await lib.compilePaper(dir)).pdf, null);
+  write("See Figure \\ref{fig:confusion-matrix-of-the-best-model-on-the-test-set-of-the-study}.");
+  assert.match((await lib.compilePaper(dir)).log, /Reference .*study' .*undefined/, "a line that TeX broke");
   write("A letter the font lacks: \u4f60.");
   assert.match((await lib.compilePaper(dir)).log, /Missing character: There is no \u4f60/);
 });
@@ -332,6 +362,14 @@ test("a new research in the same folder does not see the results of the last", a
   writeFileSync(join(dir, "paper/main.tex"), "template");
   await lib.intake(dir);
   assert.ok(existsSync(join(dir, "paper/main.tex")), "a template of the person stays");
+  // A study that stopped before its paper was written left these in the template's folder.
+  mkdirSync(join(dir, "paper/figures"));
+  mkdirSync(join(dir, ".research/analysis"), { recursive: true });
+  for (const name of ["numbers.tex", "figures/old.png", "figures/logo.png"]) writeFileSync(join(dir, "paper", name), "x");
+  writeFileSync(join(dir, ".research/analysis/figures.json"), '[{"file":"paper/figures/old.png"}]');
+  lib.remember(dir, { key: "final-analysis", stage: "Analysis", summary: "", decisions: [], next: "" });
+  await lib.intake(dir);
+  assert.deepEqual(["main.tex", "figures/logo.png", "numbers.tex", "figures/old.png"].map((name) => existsSync(join(dir, "paper", name))), [true, true, false, false]);
   mkdirSync(join(dir, ".research/runs/main"));
   writeFileSync(join(dir, ".research/runs/main/metrics.json"), "{}");
   lib.remember(dir, { key: "paper", stage: "Paper", summary: "", decisions: ["old"], next: "" });

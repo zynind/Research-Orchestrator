@@ -6,14 +6,15 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 const root = join(import.meta.dirname, "..");
 const server = [join(root, "app/dist/bin.mjs"), join(root, "t3code/apps/server/dist/bin.mjs")].find(existsSync);
-const [data, action, ...rest] = process.argv.slice(2);
+const [given, action, ...rest] = process.argv.slice(2);
+const data = given === "-" ? readFileSync(join(root, "tools/research-app.data"), "utf8") : given;
 // What this file loads later works on the same data.
 process.env.RESEARCH_DATA = data;
 // An agent reads the reason, not where in this file it came from.
 process.on("uncaughtException", ({ message }) => {
   console.error(message);
   // Nobody reads the output of these two: their task says that they failed.
-  if (action === "takeover" || action === "follow")
+  if (action === "takeover" || action === "follow" || action === "watch")
     try {
       study(rest[0]).close(rest[1], { failed: true, answer: message });
     } catch {
@@ -89,10 +90,7 @@ function models(search) {
 }
 function workflow(...args) {
   const done = app(["workflow", ...args]);
-  if (done.status !== 0) {
-    console.error((done.stderr || done.stdout || String(done.error)).trim());
-    process.exit(1);
-  }
+  if (done.status !== 0) throw new Error((done.stderr || done.stdout || String(done.error)).trim());
   return args[0] === "signal" ? null : JSON.parse(done.stdout);
 }
 const questionOf = (runId) => workflow("questions").find((question) => question.runId === runId);
@@ -158,6 +156,68 @@ function study(runId) {
   };
 }
 const taskLine = (task) => `${task.id}  ${task.by === "workflow" ? "inserted" : task.endedAt === null ? "at work" : task.failed ? "failed" : "done"}  ${task.stage}: ${task.title}`;
+const alive = (pid) => {
+  try {
+    return process.kill(pid, 0);
+  } catch ({ code }) {
+    return code === "EPERM";
+  }
+};
+/** The tasks of a study. One whose process was killed, as when the computer shut down, is followed again. */
+async function tasksOf(at) {
+  for (const task of at.read()) {
+    if (task.endedAt !== null || task.pid === undefined || alive(task.pid)) continue;
+    if (task.threadId === null) at.close(task.id, { failed: true, answer: "It stopped before its agent began." });
+    else await later("watch", run, task.id, "");
+  }
+  return at.read();
+}
+/** The state of a thread, or null while the app is closed. */
+function threadNow(threadId) {
+  const shown = app(["thread", "show", threadId, "--messages", "5"]);
+  return shown.status === 0 ? JSON.parse(shown.stdout) : null;
+}
+const AT_WORK = new Set(["preparing", "queued", "starting", "running", "waiting"]);
+/** Waits for an agent whose app was closed or that asked the person something: it goes on after both. */
+async function outcomeOf(threadId) {
+  let ends = 0;
+  for (let since = Date.now(); Date.now() - since < 7 * 86_400_000; await sleep(10_000)) {
+    const now = threadNow(threadId);
+    if (now === null || AT_WORK.has(now.thread.status) || now.thread.pendingRequestCount > 0) {
+      ends = 0;
+      continue;
+    }
+    const failed = !["completed", "idle"].includes(now.thread.status);
+    // After a restart the turn is cancelled for a moment before it goes on.
+    if (failed && ++ends < 6) continue;
+    const said = now.messages.findLast(({ role }) => role === "assistant")?.text;
+    return { failed, answer: String((failed ? now.error : null) ?? said ?? "").slice(-4_000) };
+  }
+  return { failed: true, answer: "The app stayed closed, or a question stayed open, for a week." };
+}
+// A thread that was just started is waited for with a short question, which it answers after its work.
+const CLOSE = "Close with one or two sentences for the person: what did you do, and what is left?";
+/** Sends a message and waits for the answer, also over a restart of the app and a question to the person. */
+async function send(threadId, message, ...flags) {
+  const before = threadNow(threadId)?.thread.latestRunId;
+  const done = app(["thread", "send", threadId, "-", "--wait", ...flags], message);
+  let status = null;
+  try {
+    ({ status } = JSON.parse(done.stdout));
+  } catch {
+    // The app closed meanwhile, or refused the message.
+  }
+  if (done.status === 0 || (status !== null && status !== "waiting")) return { failed: done.status !== 0, answer: replyOf(done) };
+  if (status === null) {
+    // Until the app is back nobody knows whether the message arrived.
+    let now;
+    for (let tries = 0; (now = threadNow(threadId)) === null && tries < 360; tries++) await sleep(10_000);
+    // Its work counts also when the closing question got lost.
+    const lost = now?.thread.latestRunId === before && !AT_WORK.has(now.thread.status) && message !== CLOSE;
+    if (now === null || lost) return { failed: true, answer: replyOf(done) };
+  }
+  return outcomeOf(threadId);
+}
 /** Works on for longer than a command of another agent may take, so on its own. */
 async function later(action, run, id, message) {
   const follow = spawn(process.execPath, [import.meta.filename, data, action, run, id], { detached: true, stdio: ["pipe", "ignore", "ignore"], windowsHide: true });
@@ -210,16 +270,18 @@ if (action === "list") {
   if (added.status !== 0 && !/already|exists/i.test(added.stderr + added.stdout)) throw new Error((added.stderr || added.stdout).trim());
   // The key the form uses, so that a folder is never researched twice at once.
   const folder = /^(?:[a-z]:|\\\\)/i.test(project) ? project.replaceAll("/", "\\").toLowerCase() : project;
+  const asked = Date.now();
   for (let key = folder; ; ) {
     const { run: started } = workflow("start", "research", "--input", JSON.stringify({ project, ...(text ? { language: text } : {}), ...(more ? JSON.parse(more) : {}) }), "--key", key);
     if (!started.endedAt) {
-      console.log(line(started));
+      const old = Date.parse(started.startedAt ?? started.createdAt) < asked;
+      console.log(`${line(started)}${old ? "\nThis folder already had a study that has not ended. It goes on as it was, and nothing of this request was used." : ""}`);
       break;
     }
     key = `${folder}#${started.runId}`;
   }
 } else if (action === "tasks" && run) {
-  console.log(study(run).read().map(taskLine).join("\n") || "There are none yet.");
+  console.log((await tasksOf(study(run))).map(taskLine).join("\n") || "There are none yet.");
 } else if (action === "begin" && last) {
   console.log(study(run).add(text, more, last, "orchestrator"));
 } else if (action === "insert" && last) {
@@ -267,6 +329,7 @@ if (action === "list") {
   }
 } else if (action === "takeover" && text) {
   const at = study(run);
+  at.change(text, { pid: process.pid });
   const { threadId, model: taker, stage, title } = at.read().find(({ id }) => id === text);
   const instructions = readFileSync(0, "utf8").trim();
   // It may have ended its turn meanwhile, and the program goes on with its files.
@@ -277,15 +340,19 @@ if (action === "list") {
     at.change(text, { by: "workflow" });
     process.exit(0);
   }
-  const done = app(["thread", "send", threadId, "-", "--restart", "--wait", ...modelFlags(taker)], `${instructions}
+  const done = await send(threadId, `${instructions}
 
 ---
 
-The person put you on this work in place of the model that did it until now. Judge what is there for yourself: keep what is good, and write again what is not, from the start when the person asks for that. The task, its rules, and what has to be submitted stay those of this thread, so finish the task and submit its result.`);
-  at.close(text, { failed: done.status !== 0, answer: replyOf(done) });
+The person put you on this work in place of the model that did it until now. Judge what is there for yourself: keep what is good, and write again what is not, from the start when the person asks for that. The task, its rules, and what has to be submitted stay those of this thread, so finish the task and submit its result.`, "--restart", ...modelFlags(taker));
+  at.close(text, done);
+} else if (action === "watch" && text) {
+  const at = study(run);
+  at.change(text, { pid: process.pid });
+  at.close(text, await outcomeOf(at.read().find(({ id }) => id === text).threadId));
 } else if (action === "ask" && text) {
   const { ask } = await import("./mcp.mjs");
-  console.log(await ask({ run, message: text, new_chat: more === "new", model: last }));
+  console.log(await ask({ run, message: text, new_chat: more === "new", model: more === "new" ? last : more }));
 } else if (action === "connect") {
   const { connect } = await import("./connect.mjs");
   const says = { connected: "connected. Start it again to use it.", missing: "not on this computer" };
@@ -302,6 +369,7 @@ The person put you on this work in place of the model that did it until now. Jud
       console.log([`${providerInstanceId}/${id}`, label ? `(${label})` : "", ...options.map((option) => `${option.id}=${option.values.join("|")}`)].filter(Boolean).join("  "));
 } else if (action === "follow" && text) {
   const at = study(run);
+  at.change(text, { pid: process.pid });
   const task = at.read().find(({ id }) => id === text);
   const message = `${readFileSync(0, "utf8").trim()}
 
@@ -331,18 +399,17 @@ The Orchestrator of the research study in the folder ${at.project} gives you thi
     threadId = started.threadId ?? started.thread?.id;
     at.change(text, { threadId });
   }
-  // A thread that was just started is waited for with a short question, which it answers after its work.
-  const close = "Close with one or two sentences for the person: what did you do, and what is left?";
-  let done = app(["thread", "send", threadId, "-", "--wait"], task.threadId === null ? close : message);
+  let done = await send(threadId, task.threadId === null ? CLOSE : message);
   // At a usage limit the app moves the thread to the next model, which carries on by itself.
-  if (done.status !== 0 && /limit|quota/i.test(done.stdout + done.stderr)) {
+  if (done.failed && /limit|quota/i.test(done.answer)) {
     await sleep(90_000);
-    done = app(["thread", "send", threadId, "-", "--wait"], close);
+    done = await send(threadId, CLOSE);
   }
-  at.close(text, { failed: done.status !== 0, answer: replyOf(done) });
+  at.close(text, done);
 } else if (action === "wait" && text) {
   const at = study(run);
   let task;
+  await tasksOf(at);
   for (let waited = 0; waited < 50; waited++) {
     task = at.read().find(({ id }) => id === text);
     if (!task) throw new Error(`There is no ${text}.`);

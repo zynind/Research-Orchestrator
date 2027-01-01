@@ -248,13 +248,20 @@ export function withWorkflowRoute<
   });
   const defaultModelSelection =
     settings.defaultModelSelection ?? settings.autoRoutePool[0] ?? signedIn[0] ?? null;
+  const others = signedIn.filter(
+    ({ instanceId }) => instanceId !== defaultModelSelection?.instanceId,
+  );
+  // Alone it cannot hand over, but being in the order makes its work wait for its own reset.
+  const alone = others.length === 0 && signedIn.length > 0 && defaultModelSelection !== null;
   return {
     ...settings,
     defaultModelSelection,
     autoRoutePool:
       settings.autoRoutePool.length > 0
         ? settings.autoRoutePool
-        : signedIn.filter(({ instanceId }) => instanceId !== defaultModelSelection?.instanceId),
+        : alone
+          ? [defaultModelSelection]
+          : others,
   };
 }
 

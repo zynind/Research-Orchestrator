@@ -380,6 +380,7 @@ export function AgentChat({
         environmentId={environmentId}
         node={node}
         steps={steps}
+        tasks={tasks}
         onReview={onReview}
         onExperiments={onExperiments}
         onPaper={onPaper}
@@ -573,7 +574,8 @@ export function AgentChat({
             />
           ) : shown === undefined ? (
             <p role="status" className="p-6 text-sm text-muted-foreground">
-              {node.run.endedAt === null ? (
+              {node.questions.length > 0 || node.run.status === "paused" ? null : node.run
+                  .endedAt === null ? (
                 <T>Reading the project folder…</T>
               ) : (
                 <T>No agent worked on this research.</T>

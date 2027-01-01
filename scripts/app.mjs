@@ -10,23 +10,21 @@ import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { data, packaged, port, root, server, url } from "./place.mjs";
+import { data, packaged, port, root, server, url, withAgents } from "./place.mjs";
 
 const option = (name) => process.argv.includes(`--${name}`);
 const windows = process.platform === "win32";
 
-const pathKey = Object.keys(process.env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
-// Agent CLI installers put their programs here, which PATH may not include.
-const extra = [join(homedir(), ".local/bin"), ...(windows ? [] : ["/opt/homebrew/bin", "/usr/local/bin"])];
+const pathKey = Object.keys(withAgents).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
 const env = {
-  ...process.env,
+  ...withAgents,
   T3CODE_WORKFLOWS: join(root, "workflows"),
   // A study's threads are long, and a small window in the person's own Claude settings makes them
   // compact until they fail. Claude Code lowers this to the model's own limit.
   CLAUDE_CODE_AUTO_COMPACT_WINDOW: process.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW ?? "500000",
   // A package brings Python and the LaTeX packages, so that a study does not download them first.
   ...(packaged ? { UV_PYTHON_INSTALL_DIR: join(root, "tools/python"), TECTONIC_CACHE_DIR: join(root, "tools/latex") } : {}),
-  [pathKey]: [join(root, "tools"), process.env[pathKey], ...extra].filter(Boolean).join(delimiter),
+  [pathKey]: [join(root, "tools"), withAgents[pathKey]].join(delimiter),
 };
 
 // Started from PowerShell 7, this names modules that the PowerShell in Windows cannot load, and the
@@ -139,7 +137,9 @@ if (option("build-only")) {
   const quoted = `'${data.replaceAll("'", `'\\''`)}'`;
   // Some agents use Git Bash on Windows, which does not run a .cmd by its bare name.
   writeFileSync(control, `#!/bin/sh\nhere=$(dirname "$0")\nexec "$here/${windows ? "node.exe" : "node"}" "$here/../scripts/control.mjs" ${quoted} "$@"\n`);
-  if (windows) writeFileSync(`${control}.cmd`, `@"%~dp0node.exe" "%~dp0..\\scripts\\control.mjs" "${data}" %*\r\n`);
+  // cmd reads a .cmd in an old character set, which garbles a name such as José, so the folder stands in a file of its own.
+  writeFileSync(`${control}.data`, data);
+  if (windows) writeFileSync(`${control}.cmd`, `@"%~dp0node.exe" "%~dp0..\\scripts\\control.mjs" - %*\r\n`);
   chmodSync(control, 0o755);
   const updates = packaged && existsSync(join(root, "version.json")) ? await import("./update.mjs") : null;
   const reopened = updates?.afterUpdate(root) ?? false;

@@ -36,7 +36,8 @@ function Notifier({ environmentId }: { readonly environmentId: EnvironmentId }) 
   useEffect(() => {
     if (news === null) return;
     const before = known.current;
-    known.current = new Set([...(before ?? []), ...news.map(({ key }) => key)]);
+    // A study that went on and pauses once more is news again.
+    known.current = new Set(news.map(({ key }) => key));
     if (before === null) return;
     // A question that was answered, or a study that goes on, needs the person no more.
     for (const [key, toast] of shown.current) {

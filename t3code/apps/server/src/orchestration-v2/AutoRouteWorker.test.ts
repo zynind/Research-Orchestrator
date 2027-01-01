@@ -5,6 +5,7 @@ import {
   EnvironmentId,
   MessageId,
   ProjectId,
+  type RunId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
@@ -36,6 +37,7 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapter.ts";
+import { afterRefusal } from "./autoRoute.ts";
 import * as AutoRouteWorker from "./AutoRouteWorker.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EventSink from "./EventSink.ts";
@@ -74,7 +76,7 @@ const limitedThread = (
     readonly emit: (
       events: ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>,
     ) => Effect.Effect<void>;
-    readonly refuse: (index: number) => Effect.Effect<void, never, Scope.Scope>;
+    readonly refuse: (index: number, hours?: number) => Effect.Effect<void, never, Scope.Scope>;
     readonly sweep: Effect.Effect<void>;
     readonly projection: Effect.Effect<
       Effect.Success<ReturnType<Orchestrator.OrchestratorV2["Service"]["getThreadProjection"]>>
@@ -217,7 +219,7 @@ const limitedThread = (
           Effect.suspend(() => sweeps.get("auto-route")!),
           worker.drain(),
         ).pipe(Effect.orDie),
-        refuse: Effect.fnUntraced(function* (index) {
+        refuse: Effect.fnUntraced(function* (index, hours = 5) {
           const { turn, events } = turns[index]!;
           const driver = drivers[turn.providerThread.providerInstanceId]!;
           const now = yield* DateTime.now;
@@ -252,7 +254,7 @@ const limitedThread = (
               message: "Usage limit reached.",
               code: null,
               retryable: null,
-              resetAt: DateTime.formatIso(DateTime.add(now, { hours: 5 })),
+              resetAt: DateTime.formatIso(DateTime.add(now, { hours })),
             },
             threadDisposition: "reusable",
           });
@@ -304,6 +306,52 @@ describe("auto route", () => {
       }),
     ),
   );
+
+  it.effect("keeps looking for a study whose models are all out for longer than a day", () =>
+    limitedThread(
+      [codex],
+      (t) =>
+        Effect.gen(function* () {
+          yield* t.refuse(0);
+          yield* t.sweep;
+          yield* t.refuse(1, 30);
+          yield* t.sweep;
+          assert.equal(t.turns.length, 2);
+          yield* TestClock.adjust("7 hours");
+          yield* t.sweep;
+          assert.equal(t.turns.length, 3, "Claude's limit is over, so it goes on there");
+        }),
+      {
+        environmentId: EnvironmentId.make("environment:auto-route"),
+        runId: "run",
+        workflow: "research",
+        step: "design",
+      },
+    ),
+  );
+
+  it("ends the wait for a refused turn at its reset, and keeps one that was stopped stopped", () => {
+    const runId = "run" as RunId;
+    const shell = {
+      archivedAt: null,
+      latestRunId: runId,
+      lastErrorClass: "usage_limit" as const,
+      limitRecovery: null,
+    };
+    assert.equal(afterRefusal(shell, runId, 100, 50), "wait");
+    assert.equal(afterRefusal(shell, runId, 100, 101), "over");
+    const stopped = { runId, resetAt: "2026-01-01T00:00:00Z", autoResume: false, snooze: false };
+    assert.equal(afterRefusal({ ...shell, limitRecovery: stopped }, runId, 100, 50), "over");
+    assert.equal(
+      afterRefusal(
+        { ...shell, limitRecovery: { ...stopped, requestId: CommandId.make("stop") } },
+        runId,
+        100,
+        50,
+      ),
+      "stopped",
+    );
+  });
 
   it.effect("does nothing without a pool", () =>
     limitedThread([], (t) =>

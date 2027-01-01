@@ -180,6 +180,7 @@ export function ActivityTable({
   steps,
   turns,
   tasks,
+  endedAt,
   loading,
   onOpenThread,
 }: {
@@ -188,6 +189,7 @@ export function ActivityTable({
   readonly turns: ReadonlyArray<WorkflowTurn>;
   /** What the Orchestrator added. */
   readonly tasks: ReadonlyArray<StudyTask>;
+  readonly endedAt: string | null;
   readonly loading: boolean;
   readonly onOpenThread: (threadId: string) => void;
 }) {
@@ -204,7 +206,7 @@ export function ActivityTable({
     month: "long",
   });
   const stages = useStageLabels();
-  const rows = withTasks(researchActivity(steps, turns), tasks);
+  const rows = withTasks(researchActivity(steps, turns, endedAt), tasks);
   if (rows.length === 0) {
     return (
       <p role="status" className="p-6 text-sm text-muted-foreground">

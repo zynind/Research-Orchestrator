@@ -130,7 +130,7 @@ export function researchFolder(
 export interface ResearchExperiment {
   readonly id: string;
   readonly purpose: string;
-  readonly state: "planned" | "running" | "succeeded" | "failed" | "lost";
+  readonly state: "planned" | "running" | "succeeded" | "failed" | "lost" | "stopped";
   readonly startedAt: string | null;
   readonly endedAt: string | null;
   /** Its time limit, or null when no plan names it. */
@@ -160,6 +160,8 @@ function plannedExperiments(result: unknown): ReadonlyArray<unknown> {
 /** The experiments the agents planned, in that order, each with how its last attempt stands. */
 export function researchExperiments(
   steps: ReadonlyArray<Pick<WorkflowStep, "name" | "result" | "startedAt" | "endedAt">>,
+  /** When the study ended, which stops what still ran. */
+  studyEndedAt: string | null = null,
 ): ReadonlyArray<ResearchExperiment> {
   const found = new Map<string, ResearchExperiment>();
   for (const step of steps) {
@@ -207,7 +209,11 @@ export function researchExperiments(
             : (known?.detail ?? ""),
     });
   }
-  return [...found.values()];
+  return [...found.values()].map((experiment) =>
+    studyEndedAt !== null && experiment.state === "running"
+      ? { ...experiment, state: "stopped", endedAt: studyEndedAt }
+      : experiment,
+  );
 }
 
 /** `folder` as the server reads it when asked what is inside: ending in its separator. */
@@ -408,6 +414,23 @@ export function studyTasks(contents: string): ReadonlyArray<StudyTask> {
     ];
   });
 }
+
+/** The latest task added to a study that is still worked on. It goes on beside the study, also after its end. */
+export const addedWork = (tasks: ReadonlyArray<StudyTask>): StudyTask | null =>
+  tasks.findLast(({ by, endedAt }) => by !== "workflow" && endedAt === null) ?? null;
+
+/** The tasks, where one whose agent has stopped has ended too, also when nobody wrote that down. */
+export const settleTasks = (
+  tasks: ReadonlyArray<StudyTask>,
+  stoppedAt: (threadId: string) => string | null,
+): ReadonlyArray<StudyTask> =>
+  tasks.map((task) => {
+    if (task.endedAt !== null || task.threadId === null) return task;
+    const stopped = stoppedAt(task.threadId);
+    return stopped !== null && Date.parse(stopped) > Date.parse(task.startedAt)
+      ? { ...task, endedAt: stopped }
+      : task;
+  });
 
 /** Who the chat shows when nobody is picked: the agent at work, else the last one that worked. */
 export function agentToFollow(steps: Parameters<typeof researchAgents>[0]): string | null {
@@ -643,6 +666,8 @@ export interface Activity {
 export function researchActivity(
   steps: ReadonlyArray<WorkflowStep>,
   turns: ReadonlyArray<WorkflowTurn>,
+  /** When the study ended, which ends what was still under way. */
+  studyEndedAt: string | null = null,
 ): ReadonlyArray<Activity> {
   const rows: Array<Activity> = [];
   const experiments = new Map<string, number>();
@@ -793,6 +818,11 @@ export function researchActivity(
   );
   return rows
     .filter(({ key, by }) => by !== "python" || !colab.has(key))
+    .map((row) =>
+      studyEndedAt !== null && row.by === "python" && row.endedAt === null
+        ? { ...row, endedAt: studyEndedAt }
+        : row,
+    )
     .sort((left, right) => left.at.localeCompare(right.at));
 }
 

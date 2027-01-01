@@ -29,6 +29,8 @@ import {
   researchTeams,
   stageOfStep,
   stagesReached,
+  addedWork,
+  settleTasks,
   studyTasks,
   studyTitle,
   withInstruction,
@@ -263,6 +265,28 @@ describe("researchTeams", () => {
       },
     ]);
     expect(studyTasks("{")).toEqual([]);
+  });
+
+  it("ends an experiment with the study that was cancelled", () => {
+    const start = step("run/a/1/start");
+    const end = "2026-01-05T00:00:00Z";
+    expect(researchExperiments([start])[0]).toMatchObject({ state: "running", endedAt: null });
+    expect(researchExperiments([start], end)[0]).toMatchObject({ state: "stopped", endedAt: end });
+  });
+
+  it("shows added work until it ends or its agent stops", () => {
+    const entry = { id: "task-1", stage: "paper", title: "Edit", by: "agent", threadId: "t" };
+    const tasks = studyTasks(
+      JSON.stringify([
+        { ...entry, startedAt: "2026-01-02T00:00:00Z", endedAt: null },
+        { ...entry, by: "workflow", startedAt: "2026-01-03T00:00:00Z", endedAt: null },
+      ]),
+    );
+    expect(addedWork(tasks)?.title).toBe("Edit");
+    expect(addedWork(settleTasks(tasks, () => null))?.title).toBe("Edit");
+    // What it did before it got this task does not end it.
+    expect(addedWork(settleTasks(tasks, () => "2026-01-01T00:00:00Z"))?.title).toBe("Edit");
+    expect(addedWork(settleTasks(tasks, () => "2026-01-02T01:00:00Z"))).toBeNull();
   });
 
   it("keeps the chat from before there could be several", () => {
