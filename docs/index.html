@@ -41,7 +41,7 @@
     <li><span>Options</span><ul>
       <li><a href="#compute">Run experiments elsewhere</a></li>
       <li><a href="#undermind">Search papers with Undermind</a></li>
-      <li><a href="#control">Let your agent run the app</a></li>
+      <li><a href="#control">Let your agent run the app (MCP)</a></li>
       <li><a href="#language">Write in another language</a></li></ul></li>
     <li><span>Help</span><ul>
       <li><a href="#privacy">Safety and privacy</a></li>
@@ -149,10 +149,19 @@
 </ol>
 <p>That address contains a sign-in code, so do not send it to anyone.</p></article>
 
-<article id="control"><h2>Let your agent run the app</h2>
-<p>If you already talk to Claude Code, Codex, or Antigravity, it can run the whole app for you. Open <b>Settings</b>, and under <b>Tools</b> click <b>Connect</b> next to <b>Control from your agents</b>. Then start your agent again and tell it what you want.</p>
+<article id="control"><h2>Let your agent run the app (MCP)</h2>
+<p>The app has its own MCP server with full control of research. If you already talk to Claude Code, Codex, or Antigravity, it can run the whole app for you. Open <b>Settings</b>, and under <b>Tools</b> click <b>Connect</b> next to <b>Control from your agents</b>. Then start your agent again and tell it what you want.</p>
 <p>For example: "Research the plan in my folder Thesis. Let Opus lead and Gemini write, and ask me before the main experiments."</p>
-<p>It can open and update the app, connect your accounts and Undermind, choose the models, start a study, show you each decision, pass on your answer, and read you the results. You finish a sign-in in the browser yourself. Everything also shows in the app, where you can still write to the Orchestrator or to any agent.</p>
+<dl>
+  <div><dt>The app</dt><dd>Open, close, restart, and update it, and see what is ready</dd></div>
+  <div><dt>Accounts and tools</dt><dd>Install agents and sign in, connect Undermind and Google Colab</dd></div>
+  <div><dt>Models</dt><dd>Choose the Orchestrator, the paper writer, and the order of the others, or change the model of one piece of work</dd></div>
+  <div><dt>Studies</dt><dd>Write the plan, start, follow, answer, revise, resume, cancel, and put the list in order</dd></div>
+  <div><dt>Agents</dt><dd>Write to the Orchestrator or to any agent, read the answers, and give extra work</dd></div>
+  <div><dt>Results and settings</dt><dd>Read the documents, figures, and pages of the paper, and change settings</dd></div>
+</dl>
+<p>Only a sign-in in the browser is left to you. Everything also shows in the app, where you can still write to the Orchestrator or to any agent.</p>
+<p>Another MCP client works too. Give it the program <code>tools/node</code> (on Windows <code>tools\node.exe</code>) and, as its argument, <code>scripts/mcp.mjs</code>, both with the whole path of the app's folder.</p>
 <p>Such an agent can use up the limits of your accounts, so connect only agents you trust.</p></article>
 
 <article id="language"><h2>Write in another language</h2>

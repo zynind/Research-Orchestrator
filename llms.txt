@@ -10,7 +10,7 @@
 - Experiments run on the user's computer. RunPod, other machines over SSH, and Google Colab can be chosen, but have not been tested with a full study.
 - Each study has an Orchestrator: one chat that answers questions, changes the paper, runs more experiments, gives work to the other agents, and puts another model on a piece of work when asked. It takes images and files. The agents are listed by stage, with the reviewers under the agent whose work they check.
 - Before you approve the paper, three critics on other models judge its evidence, its figures and layout, and its story, each alone, and then test each other's criticism.
-- Claude Code, Codex, Antigravity, and other MCP clients can control the whole app: accounts, models, studies, decisions, agents, results, updates, and settings. Settings > Tools > Connect adds the MCP server to them.
+- Full MCP support: the app has its own MCP server (stdio, 29 tools). Claude Code, Codex, Antigravity, and other MCP clients can control the whole app: accounts, models, studies, decisions, agents, results, updates, and settings. Settings > Tools > Connect adds it to the first three. Others run `tools/node scripts/mcp.mjs` from the app's folder. Only a sign-in in the browser is left to the person.
 - A study goes on by itself after a restart, a usage limit, or a provider that fails: another provider tries next, then it tries again after 5, 20, and 80 minutes.
 - The app tells when there is a new version and installs it with one click. Studies and sign-ins are kept.
 - The zips are not signed, so Windows and Mac may warn the first time.
