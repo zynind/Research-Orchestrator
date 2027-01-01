@@ -247,6 +247,28 @@ test("the source of the paper is searched for what a reviewer should judge", () 
   ]);
 });
 
+test("names from the code stay out of the paper, but for one table in the appendix", () => {
+  const dir = project();
+  mkdirSync(join(dir, "paper"), { recursive: true });
+  const write = (main: string, appendix = "") =>
+    writeFileSync(join(dir, "paper/main.tex"), "\\documentclass{article}\\newcommand{\\x}{\\texttt{a}}\\begin{document}" + main + "\\appendix " + appendix + "\\end{document}");
+  const table = "\\begin{table}\\texttt{torch==2.1} \\texttt{indobenchmark/indobert}\\end{table}";
+  write(
+    "We train IndoBERT \\citep{some_key} with scikit-learn on 1,600 headlines from Kompas.com for head/medium/tail, image/text-based, and CPU/GPU runs \\label{tab:a_b} \\url{https://x.org/data_a.csv} and $x_{\\mathrm{a\\_b}}$.",
+    table,
+  );
+  assert.deepEqual(lib.codeInPaper(dir), []);
+  write(
+    "From raw\\_click\\_id\\_csv.zip, the \\texttt{sub\\_category} with \\texttt{sublinear\\_tf=True}, \\verb|topic_oof|, pos\\_weight, aiatums/INDOMEME, indolem/indobertweet-base-uncased, and ec9aefd5bd3418b8.",
+    "We ran \\texttt{uv}. " + table + table,
+  );
+  assert.deepEqual(lib.codeInPaper(dir), [
+    "main text: say what these mean instead of their name in the code: sub_category, sublinear_tf=True, \\verb|topic_oof|, raw_click_id_csv.zip, pos_weight, aiatums/INDOMEME, indolem/indobertweet-base-uncased, ec9aefd5bd3418b8",
+    "appendix, outside its table for reproduction: uv",
+    "appendix: 2 tables hold names from the code. Only the one for reproduction may",
+  ]);
+});
+
 test("a paper that reads like a log is noticed, and its argument is listed", () => {
   const dir = project();
   mkdirSync(join(dir, "paper"), { recursive: true });
@@ -257,7 +279,7 @@ test("a paper that reads like a log is noticed, and its argument is listed", () 
 \\input{results}
 \\begin{figure}Not a paragraph at all.\\end{figure}
 \\appendix
-H1 and \\texttt{topic\\_oof} belong here.\\end{document}`,
+H1 belongs here.\\end{document}`,
   );
   assert.deepEqual(lib.lintPaper(dir), [
     "abstract: 5 numbers; name only those that carry the answer",

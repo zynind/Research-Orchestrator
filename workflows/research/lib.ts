@@ -760,17 +760,61 @@ const citedKeys = (source: string) =>
     ),
   );
 
-/** The text a reader meets first: main.tex with its inputs in place, without preamble and appendix. */
-function mainText(project: string): string {
+/** main.tex with its inputs in place, without the preamble. */
+function wholeText(project: string): string {
   const files = new Map(paperSource(project).map(({ file, text }) => [file.replaceAll("\\", "/"), text]));
   const inlined = (file: string, seen: ReadonlyArray<string>): string =>
     (files.get(file) ?? "").replace(/\\(?:input|include)\{([^}]+)\}/g, (_, name: string) => {
       const inner = name.endsWith(".tex") ? name : `${name}.tex`;
       return inner === "numbers.tex" || seen.includes(inner) ? "" : inlined(inner, [...seen, inner]);
     });
-  return inlined("main.tex", ["main.tex"])
-    .replace(/^[\s\S]*?\\begin\{document\}/, "")
-    .replace(/\\(?:appendix\b|bibliography\{|printbibliography|begin\{thebibliography\}|end\{document\})[\s\S]*$/, "");
+  return inlined("main.tex", ["main.tex"]).replace(/^[\s\S]*?\\begin\{document\}/, "");
+}
+/** The text a reader meets first, without the appendix. */
+const mainText = (project: string): string =>
+  wholeText(project).replace(
+    /\\(?:appendix\b|bibliography\{|printbibliography|begin\{thebibliography\}|end\{document\})[\s\S]*$/,
+    "",
+  );
+
+/** Names only the code has, and text set as code. */
+const CODE_LIKE = [
+  /\\(?:texttt|mathtt|path|lstinline|code)\*?\s*\{(?:[^{}]|\{[^{}]*\})*\}|\\verb\*?([^a-zA-Z\s*])[^\n]*?\1|\\(?:ttfamily|tt)\b|\\begin\{(?:verbatim|lstlisting|minted)\*?\}/g,
+  /(?<![\w/.-])[\w./-]*\w(?:\\_\w+)*\.(?:csv|tsv|jsonl?|py|ipynb|zip|xlsx?|parquet|npz|npy|pkl|pth?|sh|ya?ml|toml|lock)\b/g,
+  /(?<![\w\\])[a-zA-Z]\w*(?:\\_\w+)+/g,
+  // The address of a model or dataset in a repository, such as indolem/indobert-base-uncased.
+  /(?<![\w/.-])[a-z][\w-]*\/(?:[\w.-]*-(?:base|small|large|tiny|mini|uncased|cased|v?\d[\w.]*|p\d)\b[\w.-]*|[A-Z][A-Z0-9_-]{3,})(?![\w/])/g,
+  /\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{12,}\b/g,
+];
+function codeNames(text: string): ReadonlyArray<string> {
+  const said = text
+    .replace(/\\(?:includegraphics|label|url|href|input|include|graphicspath|(?:page|auto|name|c|C|eq)?ref|[a-zA-Z]*cite[a-zA-Z]*|hypertarget|hyperref)\*?(?:\[[^\]]*\])*\{[^}]*\}/g, " ")
+    .replace(/\$[^$]*\$/g, (math) => (/\\(?:texttt|mathtt)/.test(math) ? math : " "));
+  let rest = said;
+  const names: Array<string> = [];
+  for (const pattern of CODE_LIKE)
+    rest = rest.replace(pattern, (match) => {
+      names.push(match.replace(/^\\(?:texttt|mathtt|path|lstinline|code)\*?\s*\{([\s\S]*)\}$/, "$1").replace(/\\allowbreak\s*|\\(?=[_#%&$])/g, "").replace(/\s+/g, " "));
+      return " ";
+    });
+  return [...new Set(names)];
+}
+/**
+ * File names, variables, settings, and anything in a code font. The main text has none. The appendix
+ * may have them in one table for those who repeat the study.
+ */
+export function codeInPaper(project: string): ReadonlyArray<string> {
+  const appendix = /\\appendix\b([\s\S]*)$/.exec(wholeText(project))?.[1] ?? "";
+  const tables = appendix.match(/\\begin\{(table\*?|longtable|sidewaystable)\}[\s\S]*?\\end\{\1\}/g) ?? [];
+  const outside = tables.reduce((text, table) => text.replace(table, () => " "), appendix);
+  const listed = (names: ReadonlyArray<string>) => names.slice(0, 40).join(", ") + (names.length > 40 ? ", and " + (names.length - 40) + " more" : "");
+  const [main, loose] = [codeNames(mainText(project)), codeNames(outside)];
+  const withCode = tables.filter((table) => codeNames(table).length > 0).length;
+  return [
+    ...(main.length > 0 ? ["main text: say what these mean instead of their name in the code: " + listed(main)] : []),
+    ...(loose.length > 0 ? ["appendix, outside its table for reproduction: " + listed(loose)] : []),
+    ...(withCode > 1 ? ["appendix: " + withCode + " tables hold names from the code. Only the one for reproduction may"] : []),
+  ];
 }
 
 /**
@@ -798,7 +842,7 @@ function lintStory(project: string): ReadonlyArray<string> {
   const abstract = /\\begin\{abstract\}([\s\S]*?)\\end\{abstract\}/.exec(text)?.[1] ?? "";
   const length = abstract.split(/\s+/).filter(Boolean).length;
   const numbers = abstract.match(/\\res[A-Z][a-zA-Z]*|(?<![\w.])\d[\d.,]*/g)?.length ?? 0;
-  const labels = found(/\b(?:Conditions?|Variants?|Configurations?|Arms?)[~\s]+\(?[A-Z]\d?\b|\b(?:H|RQ)\d\b|\\texttt\{[a-zA-Z0-9]+(?:\\_[a-zA-Z0-9]+)+\}/g);
+  const labels = found(/\b(?:Conditions?|Variants?|Configurations?|Arms?)[~\s]+\(?[A-Z]\d?\b|\b(?:H|RQ)\d\b/g);
   const filler = found(/\b(?:it is (?:worth noting|important to note)|in the realm of|needless to say|delves? into|plays? a (?:crucial|pivotal|vital) role|sheds? light on)\b/gi);
   const dashes = text.match(/(?<!-)---(?!-)|\u2014/g)?.length ?? 0;
   return [
@@ -845,6 +889,7 @@ export function lintPaper(project: string): ReadonlyArray<string> {
   return [
     ...typed.slice(0, 40),
     ...lintStory(project),
+    ...codeInPaper(project),
     ...surprise,
     ...rules,
     ...labels.filter((label) => !mentioned.has(label)).map((label) => `${label}: never mentioned in the text`),

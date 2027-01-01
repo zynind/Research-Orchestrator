@@ -1273,9 +1273,9 @@ Write paper/refs.bib with one entry for each of these papers: exact title, autho
         writer.thread,
         async () => {
           const { pdf, log } = await lib.compilePaper(project);
-          return pdf === null ? [log] : [];
+          return pdf === null ? [log] : lib.codeInPaper(project);
         },
-        "paper/main.tex does not compile cleanly with tectonic. Fix it.",
+        "The coordinator compiled paper/main.tex with tectonic and looked for names from the code in its text. Fix what it found. Say in words what a file, variable, or setting is, in the normal font; do not just remove the font. What someone needs to repeat the study goes to one table in the appendix.",
       );
     });
     const reviewPaper = (key: string) =>
@@ -1296,7 +1296,7 @@ Write paper/refs.bib with one entry for each of these papers: exact title, autho
           "Related work covers .research/literature.md and says how this study differs.",
           "It follows the page limit, number of references, and format that the original plan sets.",
           "Look at every page as an image: .research/preview/main-*.png. Figures and tables are readable, near their text, and inside the margins; .research/preview/layout.txt lists lines that are not. A placeholder for the authors is meant to be there when the plan names none.",
-          "The text is clear, complete, and free of repetition.",
+          "The text is clear, complete, and free of repetition. It reads as prose for people: no name of a file, variable, or setting in the text or in a figure.",
         ],
         Work,
         undefined,
