@@ -5,6 +5,8 @@ import { T, useGT, useMessages } from "gt-react";
 import { CircleCheckIcon, CircleHelpIcon, CirclePauseIcon, CircleStopIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { useEnvironmentSettings } from "../../hooks/useSettings";
+import { formatShortTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { useAgentLabel } from "./AgentChat";
 import { workAtHand } from "./research.logic";
@@ -29,7 +31,11 @@ export function StudyStatus({
   const gt = useGT();
   const m = useMessages();
   const nameOf = useAgentLabel();
-  const { status } = node.run;
+  const timestampFormat = useEnvironmentSettings(
+    environmentId,
+    (settings) => settings.timestampFormat,
+  );
+  const { status, resumesAt } = node.run;
   const state = workflowRunState(node, m);
   const work = workAtHand(node.run, steps, state.tone === "working");
   const row = (icon: ReactNode, text: string, action: ReactNode = null) => (
@@ -50,7 +56,11 @@ export function StudyStatus({
   if (status === "paused") {
     return row(
       <CirclePauseIcon aria-hidden className="size-4 shrink-0 text-warning-foreground" />,
-      gt`The research is paused`,
+      resumesAt === null
+        ? gt`The research is paused`
+        : gt`Something failed. The research tries again by itself at ${{
+            time: formatShortTimestamp(resumesAt, timestampFormat),
+          }}`,
       <Button size="sm" className="ms-auto" onClick={onReview}>
         <T>Review</T>
       </Button>,

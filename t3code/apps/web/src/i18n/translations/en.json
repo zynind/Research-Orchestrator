@@ -11347,6 +11347,7 @@
   "5d951bbad16901a1": "Pinned",
   "ad74b165739f602a": "Unread",
   "85eda5c1228e9b31": "The research waits for your decision",
+  "34531967b47e58c9": ["Something failed. The research tries again by itself at ", ["time"]],
   "c37a74b0316df829": "The research was cancelled",
   "c7514cf71ec069b2": ["Working on: ", ["work"]],
   "7b128caa8c479436": "Welcome",

@@ -570,8 +570,10 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
       Effect.flatMap(run.store.mark(run.runId, `${name}/pause/${round}`), (arrivals) =>
         arrivals > 1 ? Effect.succeed("even" as const) : Effect.fail(problem),
       ),
-      // Resuming starts the agent's job again from the top, which is a person's call.
-      true,
+      // A provider that fails, blocks the work, or cannot be reached may be past that later, and
+      // another one tries next, so the run goes on by itself after `resumeAfter`. What a person
+      // stopped, a turn that may still run, and a job done without a result wait for the person.
+      !((died && !lingers) || turn.failed !== undefined),
     );
     // Odd rounds are retries. Skip the unused one so a manual resume gets its own retry.
     if ((resumed === "even" || conclusive) && round % 2 === 0) round++;
@@ -593,7 +595,7 @@ const orPause = <A = string, I = string>(
  * An agent doing one job in a thread a person can open. It returns data checked against `returns`,
  * or its last message without one. It starts a thread in `project`, in the linked `environment`
  * when one is named, or continues `thread` where that is. Past `timeout` it is stopped. A turn
- * that dies is tried once more, then the run pauses at this step.
+ * that dies is tried once more, and again after each `resumeAfter`.
  */
 export const agent = Object.assign(orPause, {
   /**

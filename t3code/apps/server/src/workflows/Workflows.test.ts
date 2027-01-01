@@ -1821,7 +1821,7 @@ it.effect(
 );
 
 it.effect(
-  "an agent whose turn dies is tried on a new thread, then its run pauses until resumed",
+  "an agent whose turn dies is tried on a new thread, then again after a rest, but not when stopped",
   () =>
     Effect.gen(function* () {
       const exposed = exposedStore();
@@ -1851,18 +1851,23 @@ it.effect(
           assert.equal(agents.interrupted.length, 1);
           yield* agents.end(runId, "write/1", { ending: "failed", detail: "provider error" });
 
+          const resting = yield* workflows.waitFor(runId, status("paused"));
+          assert.include(resting.detail ?? "", "provider error");
+          // The provider may be back later, and nobody has to be there for it.
+          assert.isNotNull(resting.resumesAt);
+          const third = yield* agents.started(runId, "write/2");
+          assert.equal(third.reviewTurn, 1);
+          // What a person stopped waits for a person.
+          yield* agents.end(runId, "write/2", { ending: "stopped", detail: "stopped" });
           const paused = yield* workflows.waitFor(runId, status("paused"));
-          assert.include(paused.detail ?? "", "provider error");
-          // An agent that gave up starts its whole job again on resume: a person decides that.
           assert.isNull(paused.resumesAt);
           // A resume cut off before it reached the engine is put back by the sweep, still held.
           yield* (yield* exposed.store).runUnpaused(runId);
           const putBack = yield* workflows.waitFor(runId, status("paused"));
           assert.deepStrictEqual([putBack.status, putBack.resumesAt], ["paused", null]);
           yield* workflows.resume(runId);
-          const third = yield* agents.started(runId, "write/2");
-          assert.equal(third.reviewTurn, 1);
-          yield* agents.end(runId, "write/2", { output: { branch: "fix/2" } });
+          yield* agents.started(runId, "write/4");
+          yield* agents.end(runId, "write/4", { output: { branch: "fix/2" } });
           yield* workflows.waitFor(runId, (run) => run.detail === "merge");
           yield* workflows.signal({ runId, wait: "merge" }, { choice: "Leave" }, { id: "a2" });
           const stopped = yield* workflows.waitFor(runId, status("stopped"));

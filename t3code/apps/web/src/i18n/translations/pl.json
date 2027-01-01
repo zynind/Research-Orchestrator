@@ -12597,6 +12597,7 @@
   "5d951bbad16901a1": "Przypięty",
   "ad74b165739f602a": "Nieprzeczytane",
   "85eda5c1228e9b31": "Badanie czeka na Twoją decyzję",
+  "34531967b47e58c9": ["Coś się nie udało. Badanie spróbuje ponownie samo o ", ["time"]],
   "c37a74b0316df829": "Badanie zostało anulowane",
   "c7514cf71ec069b2": ["W toku: ", ["work"]],
   "7b128caa8c479436": "Witaj",

@@ -72,7 +72,7 @@ flowchart TD
 | Further analyses | Fresh eyes on the finished runs: what explains the results, and how far do they hold? | another provider |
 | Literature | The closest earlier work, what this study adds to it, and the source of every dataset, model, metric, and test. Only works that were opened are cited | the **Orchestrator** model |
 
-**Review.** After each of these steps a model of another provider checks the work against the files, not against what its author says. The author repairs what blocks, at most twice, and what is still open then is shown to you. The providers take turns. When none is available, an agent reviews its own work, and the Progress tab says so. When a provider fails or blocks a piece of work, such as with its content filter, another one tries it next.
+**Review.** After each of these steps a model of another provider checks the work against the files, not against what its author says. The author repairs what blocks, at most twice, and what is still open then is shown to you. The providers take turns. When none is available, an agent reviews its own work, and the Progress tab says so. When a provider fails or blocks a piece of work, such as with its content filter, another one tries it next. When that fails too, the study rests and tries again by itself after 5, 20, and 80 minutes, each time with other providers in turn. Only then it waits for you. An agent you stop yourself stays stopped.
 
 ### From results to a paper
 

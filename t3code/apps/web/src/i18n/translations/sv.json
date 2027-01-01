@@ -11621,6 +11621,7 @@
   "5d951bbad16901a1": "Fäst",
   "ad74b165739f602a": "Olästa",
   "85eda5c1228e9b31": "Forskningen väntar på ditt beslut",
+  "34531967b47e58c9": ["Något misslyckades. Forskningen försöker igen av sig själv kl. ", ["time"]],
   "c37a74b0316df829": "Forskningen avbröts",
   "c7514cf71ec069b2": ["Arbetar med: ", ["work"]],
   "7b128caa8c479436": "Välkommen",
