@@ -92,7 +92,8 @@
   <li><b>Analysis.</b> When another provider is available, its agent proposes further analyses of the finished runs.</li>
   <li><b>Paper.</b> Agents search the literature, then plan the paper: its question, main answer, findings, and figures. You approve the plan. Then they write the paper in LaTeX and PDF. Three critics judge it, each alone, then test each other's criticism, and the writer has to answer what holds. The paper writer then edits the language. You approve the draft.</li>
 </ol>
-<p>Each stage is reviewed. Programs, not agents, compare the numbers with the result files and look up the references.</p></article>
+<p>Each stage is reviewed. Programs, not agents, compare the numbers with the result files, look up the references, and send names from the code back to the writer, so that the paper reads as a paper.</p>
+<p>The <a href="https://github.com/zynind/Research-Orchestrator#the-whole-flow">whole flow with diagrams</a> shows every step, who does it, and how a paper is planned and written.</p></article>
 
 <article id="approve"><h2>Approve or ask for changes</h2>
 <p>When the study needs you, it shows a card with buttons that open the documents it is about. Read them, then choose <b>Approve</b>, or <b>Revise</b> and say what should change. <b>Stop</b> ends the study.</p>
@@ -112,7 +113,8 @@
 
 <article id="pause"><h2>Close, pause, and continue</h2>
 <p>You can close the app during a study. Finished steps are saved, and the study goes on when you open the app again. Your computer has to be on for the work to continue. The app keeps it from going to sleep while agents or experiments run, but closing the lid can still put it to sleep.</p>
-<p>If a study is paused, the <b>Progress</b> tab says why. To go on, right-click the study in the list and choose <b>Resume research</b>.</p>
+<p>When an agent fails, one from another provider tries next. When that fails too, the study rests and tries again by itself after 5, 20, and 80 minutes, and the row at the top says when. You can leave it alone overnight.</p>
+<p>Only when nothing helped is the study paused until you come. The <b>Progress</b> tab says why. To go on, right-click the study in the list and choose <b>Resume research</b>. An agent that you stopped yourself also waits for you.</p>
 <p><b>Cancel research</b> also stops its experiments, and a cancelled study cannot be resumed. You can research the same folder again: the earlier results move to <code>.research/archive</code>.</p></article>
 
 <article id="files"><h2>Where your files are</h2>
@@ -167,7 +169,7 @@
 <p>When there is a new version, the app shows a message and the button <b>Update available</b> at the bottom left.</p>
 <ol>
   <li>Click it, then <b>Update</b>. The new version downloads while you go on working.</li>
-  <li>Click <b>Restart to update</b>. The app closes and opens again by itself. A running experiment goes on meanwhile, and so does the study afterwards. An agent that was at work does its step again.</li>
+  <li>Click <b>Restart to update</b>. The app closes and opens again by itself. A running experiment goes on meanwhile, and so does the study afterwards. An agent that was at work goes on where it was.</li>
 </ol>
 <p>Your studies and sign-ins are kept. If the update does not work, the version you had stays in place.</p>
 <h3>Update by hand</h3>
