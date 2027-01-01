@@ -83,8 +83,8 @@ p, dd { color: var(--fg-muted); text-wrap: pretty; }
 .steps h3 { font-size: 18px; }
 .steps p, .notes p { margin-top: 4px; }
 .notes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 48px; }
-.notes > :last-child { grid-column: span 2; }
 .notes p { max-width: 640px; }
+.notes a { text-decoration: underline; text-underline-offset: 3px; }
 
 .footer { margin-top: 96px; border-top: 1px solid var(--border); font-size: 14px; color: var(--fg-muted); }
 .footer-inner { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px 24px; padding-block: 32px; }
@@ -329,7 +329,6 @@ p, dd { color: var(--fg-muted); text-wrap: pretty; }
   .split { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .paper { max-width: 400px; }
   .notes { grid-template-columns: minmax(0, 1fr); }
-  .notes > :last-child { grid-column: auto; }
 }
 @media (max-width: 600px) {
   .nav-inner, .footer-inner, section { padding-inline: 16px; }
