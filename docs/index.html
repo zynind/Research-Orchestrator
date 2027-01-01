@@ -41,6 +41,7 @@
     <li><span>Options</span><ul>
       <li><a href="#compute">Run experiments elsewhere</a></li>
       <li><a href="#undermind">Search papers with Undermind</a></li>
+      <li><a href="#control">Let your agent run the app</a></li>
       <li><a href="#language">Write in another language</a></li></ul></li>
     <li><span>Help</span><ul>
       <li><a href="#privacy">Safety and privacy</a></li>
@@ -71,7 +72,7 @@
 <p>Agents do the research with your own account. The app finds Claude, Codex (ChatGPT), and Antigravity (Gemini) on your computer. If none is signed in, the first page lets you choose one: click <b>Install</b>, then <b>Sign in</b>.</p>
 <img src="../assets/welcome.webp" width="1024" height="560" loading="lazy" alt="The first page, with Claude, Codex, and Antigravity and a button for each">
 <p>Sign in to at least two. They share the work, review each other, and one takes over when another reaches its usage limit. With only one, it reviews its own work, and the research waits when its limit is reached.</p>
-<p>To add an agent later, open <b>Settings</b>. Under <b>Models</b> you choose the order in which they work, and who is the <b>Orchestrator</b> and the <b>Paper writer</b>. At a usage limit, the order takes over from them too.</p></article>
+<p>To add an agent later, open <b>Settings</b>. Under <b>Models</b> you choose the order in which they work, and who is the <b>Orchestrator</b>, which also leads the literature search, and the <b>Paper writer</b>. At a usage limit, the order takes over from them too.</p></article>
 
 <article id="first"><h2>Start your first study</h2>
 <ol>
@@ -89,7 +90,7 @@
   <li><b>Design.</b> What will be measured, and how to decide, is fixed before any result exists. You approve it.</li>
   <li><b>Pilot and experiments.</b> A small run comes first. You approve before the main experiments start.</li>
   <li><b>Analysis.</b> When another provider is available, its agent proposes further analyses of the finished runs.</li>
-  <li><b>Paper.</b> Agents search the literature, then plan the paper: its question, main answer, findings, and figures. You approve the plan. Then they write the paper in LaTeX and PDF. Three critics judge it, each alone, then test each other's criticism, and the writer has to answer what holds. You approve the draft.</li>
+  <li><b>Paper.</b> Agents search the literature, then plan the paper: its question, main answer, findings, and figures. You approve the plan. Then they write the paper in LaTeX and PDF. Three critics judge it, each alone, then test each other's criticism, and the writer has to answer what holds. The paper writer then edits the language. You approve the draft.</li>
 </ol>
 <p>Each stage is reviewed. Programs, not agents, compare the numbers with the result files and look up the references.</p></article>
 
@@ -145,6 +146,12 @@
   <li>The browser then opens a page that does not load. That is expected. Copy the whole address of that page and paste it in the app.</li>
 </ol>
 <p>That address contains a sign-in code, so do not send it to anyone.</p></article>
+
+<article id="control"><h2>Let your agent run the app</h2>
+<p>If you already talk to Claude Code, Codex, or Antigravity, it can run the whole app for you. Open <b>Settings</b>, and under <b>Tools</b> click <b>Connect</b> next to <b>Control from your agents</b>. Then start your agent again and tell it what you want.</p>
+<p>For example: "Research the plan in my folder Thesis. Let Opus lead and Gemini write, and ask me before the main experiments."</p>
+<p>It can open and update the app, connect your accounts and Undermind, choose the models, start a study, show you each decision, pass on your answer, and read you the results. You finish a sign-in in the browser yourself. Everything also shows in the app, where you can still write to the Orchestrator or to any agent.</p>
+<p>Such an agent can use up the limits of your accounts, so connect only agents you trust.</p></article>
 
 <article id="language"><h2>Write in another language</h2>
 <p>Under <b>Paper language</b>, choose <b>Other</b> and write your language. For a language that is not in Latin letters, the first paper takes longer because its font is downloaded. Look at the finished pages with care, above all when the language is written from right to left.</p></article>
