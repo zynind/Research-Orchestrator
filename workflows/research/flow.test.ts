@@ -29,6 +29,7 @@ Object.assign(globalThis, {
       Effect.sync(() => {
         once(name);
         world.briefs[name] = options.brief;
+        for (const choice of ["lead", "writer"]) if (options[choice]) world.chosen.push(`${choice} ${name}`);
         if (options.reviewOf) world.turns.push(options.reviewTurn);
         const value = world.agent(name, options.brief);
         Schema.decodeUnknownSync(options.returns)(value);
@@ -79,7 +80,7 @@ if(process.argv[2]==="broken"&&!fs.existsSync("fixed"))throw new Error("bug");
 fs.writeFileSync(d+"/metrics.json",JSON.stringify({acc:Number(process.argv[3]||0.5)}));`,
   );
   world = {
-    dir, names: new Set(), briefs: {}, asked: {}, turns: [],
+    dir, names: new Set(), briefs: {}, asked: {}, turns: [], chosen: [],
     answers: { "approve-design/1": ["Approve"], "approve-main": ["Run"], "approve-paper-plan/1": ["Approve"], "approve-paper/1": ["Approve"], ...options.answers },
     agent: (name: string) => {
       const scripted = options.agents?.[name] ?? options.analyses?.[name];
@@ -130,7 +131,7 @@ fs.writeFileSync(d+"/metrics.json",JSON.stringify({acc:Number(process.argv[3]||0
 }
 
 test("a study runs from its plan to a compiled paper", async () => {
-  const { result, starts, asked, dir, names, turns } = await play({});
+  const { result, starts, asked, dir, names, turns, chosen } = await play({});
   assert.ok(existsSync(result.pdf), String(result));
   assert.deepEqual([starts("p"), starts("m")], [1, 1]);
   assert.deepEqual(
@@ -139,6 +140,8 @@ test("a study runs from its plan to a compiled paper", async () => {
     "each part is reviewed before the next one starts",
   );
   assert.deepEqual(turns, turns.map((_, index) => index), "reviewers take turns");
+  assert.deepEqual(chosen, ["lead literature", "writer paper", "writer paper/language"], "one finds the sources, the other writes");
+  assert.ok(names.has("paper/worded/compile/check/1"), "the edited paper is checked again");
   assert.deepEqual(Object.keys(asked), ["approve-design/1", "approve-main", "approve-paper-plan/1", "approve-paper/1"]);
   assert.match(asked["approve-paper-plan/1"].data.body, /Main answer[\s\S]*It does\.[\s\S]*Limit: One dataset[\s\S]*Other stories/);
   assert.match(asked["approve-design/1"].data.body, /\*\*M\*\*: m/);
@@ -447,7 +450,7 @@ test("a paper that was reviewed before there was a council is not judged again",
     },
   });
   assert.ok(existsSync(result.pdf), String(result));
-  assert.ok(![...names].some((name) => name.startsWith("paper/council/critic")));
+  assert.ok(![...names].some((name) => name.startsWith("paper/council/critic") || name === "paper/language"));
 });
 
 test("one critic alone cannot drop a problem, and one that is not content is not counted as content", async () => {

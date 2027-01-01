@@ -60,6 +60,8 @@ export interface AgentOptions<A, I> extends AgentLaunch {
   readonly reviewTurn?: number;
   /** Starts on the model the person chose for writing, if any. Only without a `model`. */
   readonly writer?: boolean;
+  /** Starts on the model the person chose for the Orchestrator, if any. Only without a `model`. */
+  readonly lead?: boolean;
   readonly project?: string;
   readonly environment?: string;
   readonly thread?: AgentThread;
@@ -90,6 +92,7 @@ const AGENT_OPTIONS = [
   "reviewOf",
   "reviewTurn",
   "writer",
+  "lead",
   "project",
   "environment",
   "thread",
@@ -110,6 +113,7 @@ const NEW_THREAD_OPTIONS = [
   "reviewOf",
   "reviewTurn",
   "writer",
+  "lead",
   "title",
   "workspace",
   "runtimeMode",
@@ -317,6 +321,7 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
               reviewOf: options.reviewOf?.threadId,
               reviewTurn: options.reviewTurn,
               writer: options.writer,
+              lead: options.lead,
             }
           : {
               reviewOf: options.reviewOf?.threadId ?? died.threadId,

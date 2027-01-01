@@ -46,6 +46,15 @@ export const WRITING = `Write a paper, not a report of the experiments. One ques
 - Each figure and table shows one finding. Its caption says what to see and what the marks mean. Tables use booktabs, arrows for which way is better, and the same number of digits in a column.
 - Write plain, specific prose in the active voice. Say what a number means, not only its value. No filler, no praise of the own work, and at most three em dashes.`;
 
+/** For the model the person chose for writing: another one may have taken the paper over. */
+export const LANGUAGE = `Edit the language of the paper, which another agent may have written. Read paper/main.tex and the files it includes from start to end, and correct grammar, word choice, idiom, tense, articles, and the flow between sentences, until it reads like a well edited paper of its field by a native writer.
+- Change how a sentence says something, never what it says. Every claim stays exactly as strong, and its conditions, hedges, and limits stay.
+- Leave numbers, \\res macros, citations, labels, formulas, tables, and quoted text as they are. Do not write paper/refs.bib or paper/numbers.tex.
+- Keep one name for each thing, and the names the paper already uses.
+- Edit in place, a few paragraphs at a time, and save after each. Leave a good sentence alone.
+- When a sentence could mean two things, look up what is true in .research/analysis/final.md. When that does not settle it, leave it and name it in your summary.
+- Compile the paper before you submit.`;
+
 /**
  * The critics of the finished paper. Each judges it alone, then they test each other's criticism
  * without knowing whose it is, after Andrej Karpathy's LLM Council.

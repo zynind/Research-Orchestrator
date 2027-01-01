@@ -5511,7 +5511,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("workflow agent steps", (it) => {
         version: null,
         auth: { status: "authenticated" },
         checkedAt: "2026-01-01T00:00:00Z",
-        models: ["works", "writes"].map((slug) => ({
+        models: ["works", "writes", "leads"].map((slug) => ({
           slug,
           name: slug,
           isCustom: false,
@@ -5521,11 +5521,13 @@ it.layer(layerSharedApplicationDataPlaneTest)("workflow agent steps", (it) => {
         skills: [],
       };
       const steps = [
-        { writer: undefined, usedPercent: 0 },
+        { usedPercent: 0 },
         { writer: true, usedPercent: 0 },
         { writer: true, usedPercent: 100 },
+        { lead: true, usedPercent: 0 },
+        { lead: true, usedPercent: 100 },
       ];
-      const models = yield* Effect.forEach(steps, ({ writer, usedPercent }, index) =>
+      const models = yield* Effect.forEach(steps, ({ writer, lead, usedPercent }, index) =>
         Effect.gen(function* () {
           const agents = yield* WorkflowAgents;
           const turn = yield* agents.start({
@@ -5536,6 +5538,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("workflow agent steps", (it) => {
             outputSchema: undefined,
             model: undefined,
             writer,
+            lead,
             project: projectId,
             environment: undefined,
             thread: undefined,
@@ -5564,7 +5567,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("workflow agent steps", (it) => {
                                 kind: "session" as const,
                                 label: "Writing",
                                 usedPercent,
-                                modelIds: ["writes"],
+                                modelIds: ["writes", "leads"],
                               },
                             ],
                           },
@@ -5575,6 +5578,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("workflow agent steps", (it) => {
                   ServerSettings.layerTest({
                     defaultModelSelection: { instanceId, model: "works" },
                     workflowWriterModel: { instanceId, model: "writes" },
+                    workflowOrchestratorModel: { instanceId, model: "leads" },
                   }),
                 ),
               ),
@@ -5582,7 +5586,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("workflow agent steps", (it) => {
           ),
         ),
       );
-      assert.deepEqual(models, ["works", "writes", "works"]);
+      assert.deepEqual(models, ["works", "writes", "works", "leads", "works"]);
     }),
   );
 

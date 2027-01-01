@@ -1,5 +1,5 @@
 import * as lib from "./research/lib.ts";
-import { COUNCIL, ENOUGH, PLAN_PAPER, WRITING } from "./research/writing.ts";
+import { COUNCIL, ENOUGH, LANGUAGE, PLAN_PAPER, WRITING } from "./research/writing.ts";
 
 const { workflow, step, agent, ask, sleep, stop, title, tags, within } = T3;
 
@@ -1128,6 +1128,8 @@ ${RULES}`,
     const literature = yield* agent("literature", {
       ...options,
       title: "Research: literature review",
+      // It copies the exact data of many publications, which Gemini's filter can cut off. The writer builds on it.
+      lead: true,
       brief: brief(
         `Review the literature for the paper of this study. Start from .research/assessment.md, .research/plan.md, .research/analysis/final.md, and any papers in this folder. Search with the Undermind MCP tools if you have them, otherwise with web search. Follow the references of the closest papers, and look for work that already did this or found the opposite.`,
         `Write .research/literature.md:
@@ -1241,11 +1243,11 @@ Write paper/refs.bib with one entry for each of these papers: exact title, autho
       title: "Research: paper writing",
       writer: true,
       brief: brief(
-        `Write the complete paper in ${language} as LaTeX: paper/main.tex and paper/refs.bib. Use the template in this folder if there is one, otherwise the article class. It must compile with tectonic.${language === "English" ? "" : " Set up the language and its hyphenation. If it is not written in Latin letters, use fontspec and load a font of TeX Live that has them by its file name, such as FandolSong-Regular.otf (Chinese), HaranoAjiMincho-Regular.otf (Japanese), UnBatang.ttf (Korean), Amiri-Regular.ttf (Arabic), or LibertinusSerif-Regular.otf (Cyrillic, Greek)."}`,
+        `Write the complete paper in ${language} as LaTeX in paper/main.tex. Save each section as soon as it is written. Use the template in this folder if there is one, otherwise the article class. It must compile with tectonic.${language === "English" ? "" : " Set up the language and its hyphenation. If it is not written in Latin letters, use fontspec and load a font of TeX Live that has them by its file name, such as FandolSong-Regular.otf (Chinese), HaranoAjiMincho-Regular.otf (Japanese), UnBatang.ttf (Korean), Amiri-Regular.ttf (Arabic), or LibertinusSerif-Regular.otf (Cyrillic, Greek)."}`,
         `${story === null ? "" : "Tell the story of .research/paper-plan.md: its question, answer, findings, and exhibits. It is settled; if the evidence contradicts it, say so in your summary.\n\n"}First write .research/outline.md: for each section its message, and for each paragraph its point and its evidence. Then work in this order: related work, method, results, discussion, limitations, conclusion, introduction, abstract. Take the facts from .research/analysis/final.md, .research/literature.md, .research/plan.md, .research/assessment.md, and the code.`,
         WRITING,
         `- Put \\input{numbers} in the preamble and print every result with its \\res macro from paper/numbers.tex. Do not type a result as digits. If a number is missing there, add its entry to .research/analysis/claims.json, in the form the others have, and use its macro: the coordinator checks the value against its source.
-- paper/refs.bib already holds the papers of the literature review. If you need another, search with the Undermind MCP tools if you have them, otherwise with web search. Cite only papers that you or that review opened, and only for what they say. Give each entry in refs.bib its exact title and its DOI or arXiv id (eprint).
+- paper/refs.bib already holds the papers of the literature review. Cite them by their keys and do not write the file again. If you need another, add only its entry: search with the Undermind MCP tools if you have them, otherwise with web search. Cite only papers that you or that review opened, and only for what they say. Give a new entry its exact title and its DOI or arXiv id (eprint).
 - Report honestly, with deviations from the plan and failed runs in the appendix or the limitations. Claim no more than the evidence supports.
 - Follow the page limit, number of references, and format that the original plan or template sets.
 - Include the figures of paper/figures/ that carry a finding, at the width of a column or the page, each with a caption that says what it shows. Draw one that the plan of the paper asks for and that is not there yet, and list it: ${FIGURES} Draw a diagram of the method in LaTeX when it helps.
@@ -1402,6 +1404,8 @@ Write paper/refs.bib with one entry for each of these papers: exact title, autho
         if (council.open.length === 0) return;
       }
     });
+    /** Whether the model for writing goes over the language last, whoever wrote the text. */
+    let edited = false;
     /**
      * Has the paper reviewed and built, then compares it with the draft before the review. Nobody
      * else sees the last fix, and a fix can lose something that was right.
@@ -1413,6 +1417,17 @@ Write paper/refs.bib with one entry for each of these papers: exact title, autho
       yield* reviewPaper(key);
       yield* built(reviewedKey);
       if (withCouncil) yield* criticized(`${key}/council`);
+      if (edited) {
+        const wording = yield* agent(`${key}/language`, {
+          ...options,
+          title: "Research: language of the paper",
+          writer: true,
+          brief: brief(`The paper is in ${language}. ${LANGUAGE}`),
+          returns: Work,
+        });
+        yield* remember(`${key}/language`, "Paper, language", wording.value);
+        yield* built(`${key}/worded`);
+      }
       const after = yield* keep("after");
       if (after === before) return;
       const compared = yield* agent(`${key}/drafts`, {
@@ -1447,6 +1462,8 @@ Write paper/refs.bib with one entry for each of these papers: exact title, autho
       { returns: Schema.Boolean },
       run(() => !lib.remembered(project, "paper/review/1")),
     );
+    // Like the council, this came later: a study past its first review goes on without it.
+    edited = yield* step("paper/language/needed", { returns: Schema.Boolean }, run(() => judged));
     yield* improve("paper", "paper/reviewed", judged);
     const unchecked = (key: string) =>
       step(

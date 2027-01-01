@@ -355,6 +355,26 @@ describe("auto route", () => {
     ),
   );
 
+  it.effect("moves the lead of a workflow, whose model is not in the order", () =>
+    limitedThread(
+      [codex],
+      (t) =>
+        Effect.gen(function* () {
+          yield* t.refuse(0);
+          yield* t.sweep;
+          assert.equal(t.turns[1]?.turn.providerThread.providerInstanceId, codex.instanceId);
+        }),
+      {
+        environmentId: EnvironmentId.make("environment:auto-route"),
+        runId: "run",
+        workflow: "research",
+        step: "literature",
+      },
+      undefined,
+      { defaultModelSelection: codex, workflowOrchestratorModel: claude },
+    ),
+  );
+
   it.effect("moves a chat with the Orchestrator of a study, without a pool", () =>
     limitedThread(
       [],

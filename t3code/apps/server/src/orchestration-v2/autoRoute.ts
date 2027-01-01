@@ -20,18 +20,22 @@ export const ROUTE_RUN_LOOKBACK = 12;
 
 /**
  * Whether a thread on `selection` rolls over when that model runs out of usage. A workflow's
- * writer does too, although its model need not be in the order.
+ * writer and lead do too, although their models need not be in the order.
  */
 export function isAutoRouted(
-  settings: Pick<ServerSettings, "defaultModelSelection" | "autoRoutePool" | "workflowWriterModel">,
+  settings: Pick<
+    ServerSettings,
+    "defaultModelSelection" | "autoRoutePool" | "workflowWriterModel" | "workflowOrchestratorModel"
+  >,
   selection: ModelSelection,
   ofWorkflow = false,
 ): boolean {
   const chain = autoRouteChain(settings);
-  const writer = ofWorkflow && chain.length > 0 ? settings.workflowWriterModel : null;
-  return [...chain, ...(writer === null ? [] : [writer])].some((entry) =>
-    isSameModel(entry, selection),
-  );
+  const chosen =
+    ofWorkflow && chain.length > 0
+      ? [settings.workflowWriterModel, settings.workflowOrchestratorModel]
+      : [];
+  return [...chain, ...chosen].some((entry) => entry !== null && isSameModel(entry, selection));
 }
 
 /** Models that refused one of `runs` for usage and whose limit has not reset yet. */

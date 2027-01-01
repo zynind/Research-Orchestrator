@@ -303,7 +303,8 @@ const make = Effect.gen(function* () {
         });
       }
       const projectId = yield* projectIdOf(input.project);
-      if (input.reviewOf !== undefined || input.writer === true) yield* recheckProviders(providers);
+      if (input.reviewOf !== undefined || input.writer === true || input.lead === true)
+        yield* recheckProviders(providers);
       const { defaults, workspaceRoot } = yield* projectDefaults(projectId);
       const models = { settings: defaults, providers: yield* providers.getProviders };
       const reviewer =
@@ -311,10 +312,16 @@ const make = Effect.gen(function* () {
           ? yield* reviewerFor(input.reviewOf, input.reviewTurn ?? 0, defaults, projectId)
           : null;
       // With no usage left on it, the work starts on the order of the others.
-      const writer =
-        input.model === undefined && input.writer === true && defaults.workflowWriterModel !== null
+      const chosen =
+        input.writer === true
+          ? defaults.workflowWriterModel
+          : input.lead === true
+            ? defaults.workflowOrchestratorModel
+            : null;
+      const preferred =
+        input.model === undefined && chosen !== null
           ? pickRoute({
-              chain: [defaults.workflowWriterModel],
+              chain: [chosen],
               ...models,
               projectId,
               now: DateTime.toEpochMillis(yield* DateTime.now),
@@ -322,7 +329,7 @@ const make = Effect.gen(function* () {
           : null;
       const modelSelection: ModelSelection | undefined =
         reviewer ??
-        writer ??
+        preferred ??
         (input.model === undefined
           ? (resolveNewThreadModelSelection({
               defaultSelection: replaceHiddenModel(
