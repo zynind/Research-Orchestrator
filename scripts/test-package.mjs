@@ -88,10 +88,23 @@ if (releases) {
   };
 }
 
+/** Uses the tool of an agent outside the app. Not spawnSync: the app may ask this process for the newest release meanwhile. */
+const outside = async (name) => {
+  const client = spawn(join(app, "tools", windows ? "node.exe" : "node"), [join(app, "scripts/mcp.mjs")], { env, timeout: 200_000 });
+  let [said, problems] = ["", ""];
+  client.stdout.on("data", (text) => (said += text));
+  client.stderr.on("data", (text) => (problems += text));
+  client.stdin.end(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {} } })}\n`);
+  await new Promise((done) => client.on("close", done));
+  const { result } = JSON.parse(said || assert.fail(`No answer from the MCP server.\n${problems}`));
+  assert.ok(!result.isError, result.content[0].text);
+  return result.content[0].text;
+};
+
 let log = "";
 const env = {
-  ...process.env, RESEARCH_PORT: "5797", RESEARCH_DATA: join(work, "data"),
-  ...(releases ? { RESEARCH_RELEASE_URL: `http://127.0.0.1:${releases.address().port}/latest`, RESEARCH_NO_WINDOW: "1" } : {}),
+  ...process.env, RESEARCH_PORT: "5797", RESEARCH_DATA: join(work, "data"), RESEARCH_NO_WINDOW: "1",
+  ...(releases ? { RESEARCH_RELEASE_URL: `http://127.0.0.1:${releases.address().port}/latest` } : {}),
   PATH: windows ? [system32, process.env.SystemRoot, join(system32, "WindowsPowerShell/v1.0")].join(";") : "/usr/bin:/bin:/usr/sbin:/sbin",
 };
 const child = windows
@@ -173,8 +186,15 @@ try {
     await experiment();
     console.log(`Updated and open again after ${Math.round((Date.now() - from) / 1000)} seconds.`);
   }
+  const seen = JSON.parse(await outside("app_status"));
+  assert.deepEqual([seen.open, seen.agents.length], [true, 3]);
+  assert.match(await outside("writing_guide"), /Plan it first/);
   assert.deepEqual(errors, []);
   await browser.close();
+  assert.match(await outside("restart_app"), /runs again/);
+  assert.match(await outside("close_app"), /is closed/);
+  assert.equal(JSON.parse(await outside("app_status")).open, false);
+  console.log("An agent outside the app can see, restart, and close it.");
   console.log("The package works.");
 } finally {
   stop();

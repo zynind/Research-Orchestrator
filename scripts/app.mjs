@@ -10,17 +10,10 @@ import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-const root = join(import.meta.dirname, "..");
+import { data, packaged, port, root, server, url } from "./place.mjs";
+
 const option = (name) => process.argv.includes(`--${name}`);
 const windows = process.platform === "win32";
-// A zip package carries the built app; in the repo the build is inside t3code.
-const packaged = existsSync(join(root, "app"));
-const server = join(root, packaged ? "app" : "t3code/apps/server", "dist/bin.mjs");
-// A package's data holds credentials, so it stays outside a folder that may be shared again.
-const data =
-  process.env.RESEARCH_DATA ?? (packaged ? join(homedir(), ".research-orchestrator") : join(root, ".t3-dev"));
-const port = process.env.RESEARCH_PORT ?? "5733";
-const url = `http://127.0.0.1:${port}`;
 
 const pathKey = Object.keys(process.env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
 // Agent CLI installers put their programs here, which PATH may not include.

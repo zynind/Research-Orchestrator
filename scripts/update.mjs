@@ -84,12 +84,19 @@ export async function serveUpdates({ root, file, origins, close }) {
   let state = existsSync(failure) ? { step: "failed", error: readFileSync(failure, "utf8") } : { step: "idle" };
   let latest = null;
   let asked = 0;
+  const look = async () => {
+    asked = Date.now();
+    latest = await newest(target).catch(() => latest);
+  };
   const actions = {
     "GET /": async () => {
       // A person who keeps the app open for days hears of a new version too. GitHub answers 60 questions an hour, so many pages share one answer.
       if ((state.step !== "idle" && state.step !== "failed") || Date.now() - asked < 120_000) return;
-      asked = Date.now();
-      latest = await newest(target).catch(() => latest);
+      await look();
+    },
+    // Someone asks for the update now.
+    "POST /check": async () => {
+      if (state.step === "idle" || state.step === "failed") await look();
     },
     "POST /download": async () => {
       if (latest === null || state.step === "downloading" || state.step === "ready") return;
@@ -99,6 +106,7 @@ export async function serveUpdates({ root, file, origins, close }) {
         (error) => (state = { step: "failed", error: error.message }),
       );
     },
+    "POST /connect": async () => ({ agents: (await import("./connect.mjs")).connect() }),
     "POST /restart": async () => {
       if (state.step !== "ready") return;
       state = { step: "restarting" };
@@ -125,9 +133,9 @@ export async function serveUpdates({ root, file, origins, close }) {
     if (request.method === "OPTIONS") return response.writeHead(204).end();
     const action = actions[`${request.method} ${request.url}`];
     if (!allowed || action === undefined || request.headers.authorization !== `Bearer ${token}`) return response.writeHead(403).end();
-    await action();
+    const more = await action();
     response.setHeader("Content-Type", "application/json");
-    response.end(JSON.stringify({ version, latest: latest?.version ?? null, url: latest?.url ?? null, ...state }));
+    response.end(JSON.stringify({ version, latest: latest?.version ?? null, url: latest?.url ?? null, ...state, ...more }));
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   server.unref();
@@ -224,6 +232,22 @@ function inTerminal(script) {
   return found === undefined ? [script, []] : [found[0], [...found.slice(1), script]];
 }
 
+/** Opens the app in its own window. */
+export function open(root) {
+  const options = { cwd: root, detached: true, stdio: "ignore" };
+  const [command, args] = windows
+    ? [join(process.env.SystemRoot, "System32/cmd.exe"), ["/d", "/c", "start", "Research Orchestrator", "cmd", "/d", "/c", ".\\Open-Windows.bat"]]
+    : process.platform === "linux" ? inTerminal(join(root, "Open-Linux.sh"))
+    : process.env.RESEARCH_NO_WINDOW ? [join(root, "Open-Mac.command"), []] : ["/usr/bin/open", [join(root, "Open-Mac.command")]];
+  spawn(command, args, options).unref();
+}
+/** Opens it again for a person whose page is still there. */
+export function reopen(root) {
+  mkdirSync(staging(root), { recursive: true });
+  writeFileSync(join(staging(root), "reopened.txt"), "");
+  open(root);
+}
+
 async function apply(root, launcher) {
   const running = () => {
     try {
@@ -240,13 +264,7 @@ async function apply(root, launcher) {
   } catch (error) {
     writeFileSync(join(staging(root), "failed.txt"), error.message);
   }
-  writeFileSync(join(staging(root), "reopened.txt"), "");
-  const options = { cwd: root, detached: true, stdio: "ignore" };
-  const [command, args] = windows
-    ? [join(process.env.SystemRoot, "System32/cmd.exe"), ["/d", "/c", "start", "Research Orchestrator", "cmd", "/d", "/c", ".\\Open-Windows.bat"]]
-    : process.platform === "linux" ? inTerminal(join(root, "Open-Linux.sh"))
-    : process.env.RESEARCH_NO_WINDOW ? [join(root, "Open-Mac.command"), []] : ["/usr/bin/open", [join(root, "Open-Mac.command")]];
-  spawn(command, args, options).unref();
+  reopen(root);
 }
 
 if (import.meta.main) await apply(process.argv[2], Number(process.argv[3]));

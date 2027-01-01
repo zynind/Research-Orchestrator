@@ -7,6 +7,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 const root = join(import.meta.dirname, "..");
 const server = [join(root, "app/dist/bin.mjs"), join(root, "t3code/apps/server/dist/bin.mjs")].find(existsSync);
 const [data, action, ...rest] = process.argv.slice(2);
+// What this file loads later works on the same data.
+process.env.RESEARCH_DATA = data;
 // An agent reads the reason, not where in this file it came from.
 process.on("uncaughtException", ({ message }) => {
   console.error(message);
@@ -25,18 +27,24 @@ research-app status <run>                            how a study stands, and wha
 research-app answer <run> "<choice>" ["<reason>"]    answer its open question with one of its choices
 research-app resume <run>                            go on with a paused study
 research-app cancel <run> "<reason>"                 end it for good
-research-app start "<folder>" ["<paper language>"]   research a folder again; what is there moves to .research/archive
+research-app start "<folder>" ["<paper language>"] ['<more input as JSON>']   research a folder; what an earlier study left there moves to .research/archive
 
 Extra work. Each piece shows in the app under its stage: plan, design, experiments, analysis, literature, or paper.
 research-app insert <run> <stage> "<title>" "<instructions>"       into a study at work: the agent of that stage does it at its turn
 research-app tell <run> <stage> "<title>" "<instructions>"         after a study ended: the agent of that stage, which knows its own work
 research-app tell <run> <stage> "<title>" "<instructions>" new ["<model>"]   at any time: a new agent in a thread of its own
 research-app switch <run> <stage> "<model>" "<title>" "<instructions>"       another model takes over the agent of that stage, in its thread: at once when it is at work, and it may write everything again
+research-app ask <run> "<message>" ["new"] ["<model>"]                tell the Orchestrator of a study something, in its chat in the app
 research-app models ["<part of a name>"]                           the models that can work here. Without a part of a name, a short list
 research-app begin <run> <stage> "<title>" <your thread id>        note that you do it yourself, before you start
 research-app end <run> <task> ["failed"]                           note that you are done
 research-app wait <run> <task>                                     wait up to 100 seconds for a task and show its answer
 research-app tasks <run>                                           all of them
+
+Everything the app can do, for agents outside it.
+research-app connect                                 let Claude Code, Codex, and Antigravity on this computer control the app
+research-app mcp                                     the MCP server they use
+research-app use ["<tool>"] ['<input as JSON>']       one of its tools from a terminal. Without a name, all of them
 
 The paper.
 research-app writing                                 how a paper is planned and written: read it before you plan or change one
@@ -46,7 +54,7 @@ research-app check-paper <run>                       what a program notices in i
 const LEADS = { plan: "assess", design: "design", experiments: "implement/data", analysis: "analyst", literature: "literature", paper: "paper" };
 
 const app = (args, input) =>
-  spawnSync(process.execPath, [server, ...args, "--base-dir", data, ...(args[1] === "signal" ? [] : ["--json"])], {
+  spawnSync(process.execPath, [server, ...args, "--base-dir", data, ...(args[1] === "signal" || args[0] === "project" ? [] : ["--json"])], {
     encoding: "utf8", windowsHide: true, maxBuffer: 2 ** 28, input,
   });
 /** As `workflow`, for reads that need not wait for each other: each starts the whole app. */
@@ -197,10 +205,13 @@ if (action === "list") {
 } else if (action === "start" && run) {
   const project = resolve(run);
   if (!existsSync(project)) throw new Error(`Folder not found: ${project}`);
+  // The agents work in projects of the app, as the form adds one too. A folder that is one already stays it.
+  const added = app(["project", "add", project]);
+  if (added.status !== 0 && !/already|exists/i.test(added.stderr + added.stdout)) throw new Error((added.stderr || added.stdout).trim());
   // The key the form uses, so that a folder is never researched twice at once.
   const folder = /^(?:[a-z]:|\\\\)/i.test(project) ? project.replaceAll("/", "\\").toLowerCase() : project;
   for (let key = folder; ; ) {
-    const { run: started } = workflow("start", "research", "--input", JSON.stringify({ project, ...(text ? { language: text } : {}) }), "--key", key);
+    const { run: started } = workflow("start", "research", "--input", JSON.stringify({ project, ...(text ? { language: text } : {}), ...(more ? JSON.parse(more) : {}) }), "--key", key);
     if (!started.endedAt) {
       console.log(line(started));
       break;
@@ -272,6 +283,19 @@ if (action === "list") {
 
 The person put you on this work in place of the model that did it until now. Judge what is there for yourself: keep what is good, and write again what is not, from the start when the person asks for that. The task, its rules, and what has to be submitted stay those of this thread, so finish the task and submit its result.`);
   at.close(text, { failed: done.status !== 0, answer: replyOf(done) });
+} else if (action === "ask" && text) {
+  const { ask } = await import("./mcp.mjs");
+  console.log(await ask({ run, message: text, new_chat: more === "new", model: last }));
+} else if (action === "connect") {
+  const { connect } = await import("./connect.mjs");
+  const says = { connected: "connected. Start it again to use it.", missing: "not on this computer" };
+  for (const { name, state, problem } of connect()) console.log(`${name}: ${says[state] ?? problem}`);
+} else if (action === "mcp") {
+  await (await import("./mcp.mjs")).serve();
+} else if (action === "use") {
+  const { TOOLS, use } = await import("./mcp.mjs");
+  if (!run) console.log(TOOLS.map(({ name, description }) => `${name}: ${description}`).join("\n\n"));
+  else for (const part of await use(run, text ? JSON.parse(text) : {})) console.log(part.type === "text" ? part.text : `(${part.mimeType})`);
 } else if (action === "models") {
   for (const { providerInstanceId, models: found } of models(run))
     for (const { id, label, options = [] } of found)

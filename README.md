@@ -84,6 +84,22 @@ Use one folder for one study. Memory, results, and the paper are stored per fold
 
 Cancelling a research also stops its running experiments.
 
+## Control it from Claude Code, Codex, or Antigravity
+
+You can leave the app to the agent you already talk to. In Settings, under Tools, click **Connect** next to "Control from your agents", or run `tools/research-app connect`, and start the agent again. Then tell it what you want, for example: "Research the plan in D:\thesis, let Opus lead and Gemini write, and ask me before the main experiments."
+
+You talk to your agent, it directs the Orchestrator of the study, and the Orchestrator directs the workers. Everything shows in the app, where you can still write to each of them yourself. Over MCP the agent can do what you can do in the app:
+
+- **The app**: open, close, restart, and update it, and see what is ready
+- **Accounts and tools**: install agents and sign in, connect Undermind and Google Colab. You finish a sign-in in the browser
+- **Models**: choose the Orchestrator, the paper writer, and the order of the others, or put another model on one piece of work
+- **Studies**: write the plan, start, follow, answer, revise, resume, cancel, rename, pin, and remove from the list
+- **Agents**: message the Orchestrator or a worker, read their answers, and give extra work
+- **Results**: read the documents, the figures, and the pages of the paper
+- **Everything else**: read and change any setting
+
+Any other MCP client works too: its command is `tools/node` with `scripts/mcp.mjs`. In a terminal, `tools/research-app use` lists the same tools. An agent that can control the app can also spend the usage of your accounts and run commands through it, so connect only agents you trust.
+
 ## Results in the research folder
 
 | Location | Contents |

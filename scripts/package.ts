@@ -117,7 +117,9 @@ async function pack(target: Target, latex: Promise<string>) {
     // update.mjs compares it with the newest release.
     if (process.env.RELEASE) writeFileSync(join(stage, "version.json"), JSON.stringify({ version: process.env.RELEASE, target }));
     cpSync(join(root, "workflows"), join(stage, "workflows"), { recursive: true, filter: (path) => !path.endsWith(".test.ts") });
-    for (const file of ["app.mjs", "update.mjs", "control.mjs"]) cpSync(join(root, "scripts", file), join(stage, "scripts", file));
+    for (const file of ["app.mjs", "place.mjs", "update.mjs", "control.mjs", "connection.mjs", "mcp.mjs", "connect.mjs"])
+      cpSync(join(root, "scripts", file), join(stage, "scripts", file));
+    cpSync(join(t3, "apps/web/src/components/research/orchestrate.ts"), join(stage, "scripts/orchestrate.ts"));
     cpSync(join(t3, "LICENSE"), join(stage, "LICENSE-T3-Code.txt"));
     const launcher = { mac: "Open-Mac.command", win: "Open-Windows.bat", linux: "Open-Linux.sh" }[spec.platform]!;
     cpSync(join(root, launcher), join(stage, launcher));

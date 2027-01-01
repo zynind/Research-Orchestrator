@@ -24,10 +24,24 @@ const Update = Schema.Struct({
   percent: Schema.optional(Schema.Number),
 });
 type Update = typeof Update.Type;
+const Connected = Schema.Struct({
+  agents: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      state: Schema.Literals(["connected", "missing", "failed"]),
+      problem: Schema.optional(Schema.String),
+    }),
+  ),
+});
+const decodeConnected = Schema.decodeUnknownSync(Connected);
 const decodeLauncher = Schema.decodeUnknownSync(Launcher);
 const decodeUpdate = Schema.decodeUnknownSync(Update);
 
-async function ask(method: "GET" | "POST", path: string): Promise<Update | null> {
+async function ask<A>(
+  method: "GET" | "POST",
+  path: string,
+  decode: (answer: unknown) => A,
+): Promise<A | null> {
   try {
     const place = await fetch("/research-update.json", { cache: "no-store" });
     const { url, token } = decodeLauncher(await place.json());
@@ -35,7 +49,7 @@ async function ask(method: "GET" | "POST", path: string): Promise<Update | null>
       method,
       headers: { authorization: `Bearer ${token}` },
     });
-    return response.ok ? decodeUpdate(await response.json()) : null;
+    return response.ok ? decode(await response.json()) : null;
   } catch {
     // Not from a zip, or the app is being swapped.
     return null;
@@ -50,7 +64,7 @@ function useUpdate() {
   useEffect(() => {
     let left = false;
     const check = async () => {
-      const next = await ask("GET", "/");
+      const next = await ask("GET", "/", decodeUpdate);
       if (left || next === null) return;
       // The app that answers now is the one that was opened again, so this page is of the old one.
       if (restartingTo !== null && next.step !== "restarting") window.location.reload();
@@ -72,7 +86,7 @@ function useUpdate() {
     };
   }, [busy, restartingTo]);
   const send = async (path: "/download" | "/restart") => {
-    const next = await ask("POST", path);
+    const next = await ask("POST", path, decodeUpdate);
     if (next !== null) setUpdate(next);
   };
   return { update, send };
@@ -98,6 +112,49 @@ export function VersionRow() {
             </span>
           )}
         </span>
+      }
+    />
+  );
+}
+
+/** Lets the agents on this computer control the app over MCP. Only the launcher can add it to them. */
+export function ConnectAgentsRow() {
+  const gt = useGT();
+  const { update } = useUpdate();
+  const [busy, setBusy] = useState(false);
+  if (update === null) return null;
+  const connect = async () => {
+    setBusy(true);
+    const agents = (await ask("POST", "/connect", decodeConnected))?.agents ?? [];
+    setBusy(false);
+    const named = (state: string) =>
+      agents
+        .filter((agent) => agent.state === state)
+        .map(({ name }) => name)
+        .join(", ");
+    const connected = named("connected");
+    toastManager.add(
+      connected === ""
+        ? {
+            type: "error",
+            title: gt`No agent could be connected`,
+            description: agents.flatMap(({ problem }) => problem ?? []).join("\n") || undefined,
+          }
+        : {
+            type: "success",
+            title: gt`Connected: ${{ agents: connected }}`,
+            description: gt`Start them again, then tell them what to research.`,
+          },
+    );
+  };
+  return (
+    <SettingsRow
+      title={gt`Control from your agents`}
+      description={gt`Claude Code, Codex, and Antigravity can run this app for you.`}
+      control={
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => void connect()}>
+          {busy ? <T>Connecting…</T> : <T>Connect</T>}
+        </Button>
       }
     />
   );

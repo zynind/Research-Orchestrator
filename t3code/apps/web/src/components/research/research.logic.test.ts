@@ -16,7 +16,6 @@ import {
   isNewerRelease,
   isUnread,
   modelLabel,
-  orchestrate,
   paperTitle,
   metricNumbers,
   readableName,
@@ -36,6 +35,7 @@ import {
   withTasks,
   workAtHand,
 } from "./research.logic";
+import { orchestrate } from "./orchestrate";
 
 const step = (name: string, result: unknown = null, at = "2026-01-01T00:00:00.000Z") => ({
   name,

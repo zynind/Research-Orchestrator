@@ -25,7 +25,7 @@ import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import { useAgentProviders } from "./AgentIcon";
-import { orchestrate } from "./research.logic";
+import { orchestrate } from "./orchestrate";
 import { useResearchActions } from "./useResearchActions";
 import { useUnsentChat } from "./useUnsentChat";
 
