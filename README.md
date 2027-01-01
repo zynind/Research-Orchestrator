@@ -154,7 +154,7 @@ What the checks cannot tell is whether the question is worth asking, whether the
 | `t3code/` | T3 Code with the Research page and auto route |
 | `Open-Windows.bat`, `Open-Mac.command`, `Open-Linux.sh` | Open the app |
 | `bundled/` | Node, uv, and Tectonic for Windows, Mac, and Linux, so that nothing has to be installed first |
-| `scripts/` | Tools for development: check, update T3 Code, make zips, start a study from the terminal |
+| `scripts/` | Opening and updating the app, the command `research-app`, the MCP server for other agents, and tools for development: check, update T3 Code, make zips |
 
 T3 Code's `.repos` folder is left out because it only holds copies of reference code.
 
@@ -278,9 +278,9 @@ This checks what changed since `origin/main`. GitHub runs it for every push and 
 node --test workflows/research/lib.test.ts workflows/research/flow.test.ts
 ```
 
-`flow.test.ts` runs the whole workflow with scripted agents, without using any quota.
+`flow.test.ts` runs the whole workflow with scripted agents, without using any quota. `scripts/mcp.test.ts` speaks to the MCP server as another agent does.
 
-A small study has run from plan to paper with Claude Haiku 5.5 and GPT-6-Luna, with its experiments on a Mac. Not yet tested against the real services: experiments on Colab and RunPod, Undermind search, and switching models when a quota really runs out. The search for a better method, the further analyses, the comparison of drafts, and the council have run only with scripted agents. The T3 Code mobile app has no research page yet.
+A small study has run from plan to paper with Claude Haiku 5.5 and GPT-6-Luna, with its experiments on a Mac. Two larger studies with Claude, GPT, and Gemini followed on Windows. They used Undermind, the further analyses, the council, and the comparison of drafts, and another model took over when a quota ran out in the middle of a paper. Not yet tested against the real services: experiments that the app itself runs on Colab and RunPod. The search for a better method has run only with scripted agents, and so has trying again after a provider failed twice. The T3 Code mobile app has no research page yet.
 
 ## What comes from other projects
 
