@@ -23,7 +23,9 @@ research-app start "<folder>" ["<paper language>"]   research a folder again; wh
 Extra work. Each piece shows in the app under its stage: plan, design, experiments, analysis, literature, or paper.
 research-app insert <run> <stage> "<title>" "<instructions>"       into a study at work: the agent of that stage does it at its turn
 research-app tell <run> <stage> "<title>" "<instructions>"         after a study ended: the agent of that stage, which knows its own work
-research-app tell <run> <stage> "<title>" "<instructions>" new     at any time: a new agent in a thread of its own
+research-app tell <run> <stage> "<title>" "<instructions>" new ["<model>"]   at any time: a new agent in a thread of its own
+research-app switch <run> <stage> "<model>" "<title>" "<instructions>"       another model takes over the agent of that stage, in its thread: at once when it is at work, and it may write everything again
+research-app models ["<part of a name>"]                           the models that can work here. Without a part of a name, a short list
 research-app begin <run> <stage> "<title>" <your thread id>        note that you do it yourself, before you start
 research-app end <run> <task> ["failed"]                           note that you are done
 research-app wait <run> <task>                                     wait up to 100 seconds for a task and show its answer
@@ -40,6 +42,20 @@ const app = (args, input) =>
   spawnSync(process.execPath, [server, ...args, "--base-dir", data, ...(args[1] === "signal" ? [] : ["--json"])], {
     encoding: "utf8", windowsHide: true, maxBuffer: 2 ** 28, input,
   });
+/** The flags for a model written as research-app models lists it, such as "codex/gpt reasoningEffort=high". */
+function modelFlags(text) {
+  const [name, ...options] = text.trim().split(/\s+/);
+  const cut = name.indexOf("/");
+  const [provider, model] = [name.slice(0, cut), name.slice(cut + 1)];
+  const known = cut > 0 && models(model).some((each) => each.providerInstanceId === provider && each.models.some(({ id }) => id === model));
+  if (!known) throw new Error(`There is no model "${name}". Write it as "research-app models" lists it.`);
+  return ["--provider", provider, "--model", model, ...options.flatMap((option) => ["--option", option])];
+}
+function models(search) {
+  const found = app(["thread", "models", ...(search ? [search] : [])]);
+  if (found.status !== 0) throw new Error((found.stderr || found.stdout).trim());
+  return JSON.parse(found.stdout);
+}
 function workflow(...args) {
   const done = app(["workflow", ...args]);
   if (done.status !== 0) {
@@ -83,7 +99,29 @@ function study(runId) {
   };
 }
 const taskLine = (task) => `${task.id}  ${task.by === "workflow" ? "inserted" : task.endedAt === null ? "at work" : task.failed ? "failed" : "done"}  ${task.stage}: ${task.title}`;
-const [run, text, more, last, fresh] = rest;
+/** Works on for longer than a command of another agent may take, so on its own. */
+async function later(action, run, id, message) {
+  const follow = spawn(process.execPath, [import.meta.filename, data, action, run, id], { detached: true, stdio: ["pipe", "ignore", "ignore"], windowsHide: true });
+  await new Promise((done) => follow.stdin.end(message, done));
+  follow.unref();
+}
+function insert(project, stage, title, instructions) {
+  const file = join(project, ".research/instructions.md");
+  const known = existsSync(file) ? readFileSync(file, "utf8").trimEnd() : "";
+  writeFileSync(file, `${known}${known ? "\n" : ""}- For the stage ${stage}, ${title}: ${instructions.trim().replaceAll(/\r?\n/g, "\n  ")}\n`);
+}
+/** What an agent said at the end of its turn. */
+function replyOf(done) {
+  let answer = "";
+  try {
+    const found = JSON.parse(done.stdout);
+    answer = found.reply ?? found.error ?? "";
+  } catch {
+    answer = (done.stderr || done.stdout || "").trim();
+  }
+  return (typeof answer === "string" ? answer : JSON.stringify(answer)).slice(-4_000);
+}
+const [run, text, more, last, fresh, model] = rest;
 if (action === "list") {
   for (const each of workflow("list", "--limit", "50").filter(({ workflow: name }) => name === "research")) console.log(line(each));
 } else if (action === "status" && run) {
@@ -126,9 +164,7 @@ if (action === "list") {
   const at = study(run);
   if (at.ended) throw new Error("This study has ended, so nobody would read it. Use tell or begin.");
   const id = at.add(text, more, null, "workflow");
-  const file = join(at.project, ".research/instructions.md");
-  const known = existsSync(file) ? readFileSync(file, "utf8").trimEnd() : "";
-  writeFileSync(file, `${known}${known ? "\n" : ""}- For the stage ${text}, ${more}: ${last.trim().replaceAll(/\r?\n/g, "\n  ")}\n`);
+  insert(at.project, text, more, last);
   console.log(`${id} is in .research/instructions.md. Every agent reads it at its next turn.`);
 } else if (action === "end" && text) {
   study(run).close(text, { failed: more === "failed" });
@@ -138,12 +174,48 @@ if (action === "list") {
   const agent = fresh === "new" ? undefined : at.steps.find(({ name }) => name === LEADS[text]);
   if (fresh !== "new" && !at.ended) throw new Error("The study is at work and may need this agent. Use insert, or tell a new agent.");
   if (fresh !== "new" && text in LEADS && !agent?.threadId) throw new Error(`No agent worked on ${text}. Tell a new one.`);
+  if (model) modelFlags(model);
   const id = at.add(text, more, agent?.threadId ?? null, "agent");
-  // On its own, as an agent may work for longer than a command of another agent may take.
-  const follow = spawn(process.execPath, [import.meta.filename, data, "follow", run, id], { detached: true, stdio: ["pipe", "ignore", "ignore"], windowsHide: true });
-  await new Promise((done) => follow.stdin.end(last, done));
-  follow.unref();
+  if (model) at.change(id, { model });
+  await later("follow", run, id, last);
   console.log(`${id} was given to ${agent ? `the agent of ${text}` : "a new agent"}. See its answer with: research-app wait ${run} ${id}`);
+} else if (action === "switch" && fresh) {
+  const [stage, wanted, title, instructions] = [text, more, last, fresh];
+  const at = study(run);
+  if (!(stage in LEADS)) throw new Error(`The stages are: ${Object.keys(LEADS).join(", ")}`);
+  const threadId = at.steps.find(({ name }) => name === LEADS[stage])?.threadId;
+  if (!threadId) throw new Error(`No agent works on ${stage} yet. The person chooses who writes the paper, and the order of the models, in Settings > Research.`);
+  const flags = modelFlags(wanted);
+  const atWork = at.steps.some((step) => step.threadId === threadId && step.status === "running");
+  // A turn under way gets the other model with the message that stops it.
+  const changed = atWork ? null : app(["thread", "configure", threadId, ...flags]);
+  if (changed && changed.status !== 0) throw new Error((changed.stderr || changed.stdout).trim());
+  // The program reads the files of an agent that is not at work, so what it should do waits for its turn.
+  if (!at.ended && !atWork) {
+    const id = at.add(stage, title, threadId, "workflow");
+    insert(at.project, stage, title, instructions);
+    console.log(`${wanted} does the work of ${stage} from its next turn on, with your instructions as ${id}. That agent is not at work now.`);
+  } else {
+    if (stage === "paper" && existsSync(join(at.project, "paper")))
+      await import("../workflows/research/lib.ts").then(({ keepDraft }) => keepDraft(at.project));
+    const id = at.add(stage, title, threadId, "agent");
+    at.change(id, { model: wanted });
+    await later(atWork ? "takeover" : "follow", run, id, instructions);
+    console.log(`${wanted} ${atWork ? "stops the turn under way and takes over" : "goes on"} in the thread of ${stage}, as ${id}. See its answer with: research-app wait ${run} ${id}`);
+  }
+} else if (action === "takeover" && text) {
+  const at = study(run);
+  const { threadId, model: taker } = at.read().find(({ id }) => id === text);
+  const done = app(["thread", "send", threadId, "-", "--restart", "--wait", ...modelFlags(taker)], `${readFileSync(0, "utf8").trim()}
+
+---
+
+The person put you on this work in place of the model that did it until now. Judge what is there for yourself: keep what is good, and write again what is not, from the start when the person asks for that. The task, its rules, and what has to be submitted stay those of this thread, so finish the task and submit its result.`);
+  at.close(text, { failed: done.status !== 0, answer: replyOf(done) });
+} else if (action === "models") {
+  for (const { providerInstanceId, models: found } of models(run))
+    for (const { id, label, options = [] } of found)
+      console.log([`${providerInstanceId}/${id}`, label ? `(${label})` : "", ...options.map((option) => `${option.id}=${option.values.join("|")}`)].filter(Boolean).join("  "));
 } else if (action === "follow" && text) {
   const at = study(run);
   const task = at.read().find(({ id }) => id === text);
@@ -160,10 +232,12 @@ The Orchestrator of the research study in the folder ${at.project} gives you thi
   }Close with one or two sentences about what you changed. Do not call t3_submit_output.`;
   let { threadId } = task;
   if (threadId === null) {
-    // It works on the model of that stage's agent: the app has no default to fall back on until the person sets one.
+    // Without a model of its own it works on the one of that stage's agent: the app has no default until the person sets one.
     const like = at.steps.find(({ name }) => name === LEADS[task.stage])?.threadId ?? at.steps.find((step) => step.threadId)?.threadId;
-    const { instanceId, model, options = [] } = JSON.parse(app(["thread", "configure", like]).stdout);
-    const chosen = ["--provider", instanceId, "--model", model, ...options.flatMap(({ id, value }) => ["--option", `${id}=${value}`])];
+    const { instanceId, model: same, options = [] } = task.model ? {} : JSON.parse(app(["thread", "configure", like]).stdout);
+    const chosen = task.model
+      ? modelFlags(task.model)
+      : ["--provider", instanceId, "--model", same, ...options.flatMap(({ id, value }) => ["--option", `${id}=${value}`])];
     const begun = app(["thread", "start", at.project, "-", "--local", "--title", task.title, ...chosen], message);
     if (begun.status !== 0) {
       at.close(text, { failed: true, answer: (begun.stderr || begun.stdout).trim() });
@@ -181,14 +255,7 @@ The Orchestrator of the research study in the folder ${at.project} gives you thi
     await sleep(90_000);
     done = app(["thread", "send", threadId, "-", "--wait"], close);
   }
-  let answer = "";
-  try {
-    const found = JSON.parse(done.stdout);
-    answer = found.reply ?? found.error ?? "";
-  } catch {
-    answer = (done.stderr || done.stdout || "").trim();
-  }
-  at.close(text, { failed: done.status !== 0, answer: typeof answer === "string" ? answer.slice(-4_000) : JSON.stringify(answer).slice(-4_000) });
+  at.close(text, { failed: done.status !== 0, answer: replyOf(done) });
 } else if (action === "wait" && text) {
   const at = study(run);
   let task;

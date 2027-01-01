@@ -45,3 +45,22 @@ export const WRITING = `Write a paper, not a report of the experiments. One ques
 - Secondary comparisons, diagnostics, deviations from the plan, and failed runs go to the appendix. When one limits the answer, the limitations name it.
 - Each figure and table shows one finding. Its caption says what to see and what the marks mean. Tables use booktabs, arrows for which way is better, and the same number of digits in a column.
 - Write plain, specific prose in the active voice. Say what a number means, not only its value. No filler, no praise of the own work, and at most three em dashes.`;
+
+/**
+ * The critics of the finished paper. Each judges it alone, then they test each other's criticism
+ * without knowing whose it is, after Andrej Karpathy's LLM Council.
+ */
+export const COUNCIL = {
+  rules: `The writer and an earlier reviewer think this paper is done. You are one of three critics who do not. Work alone: the others look at other sides of it, and will attack what you say. Your criticism is worth something only when it is specific and true.
+- Do not praise, and do not soften. Whoever let a weakness pass has failed the authors: a reader or a reviewer of a conference finds it later.
+- Each problem names its place (section, figure, page), what is wrong, how you know, and what would repair it. Look it up in the source, the results, or the cited paper before you write it down. Do not invent a problem to have one.
+- "blocking" is what would make a good reviewer reject the paper or a reader misunderstand it. Everything else is "minor". Leave out matters of taste.
+- accept says whether you would accept the paper as it is now at a serious venue of its field.
+- Change no project file.`,
+  critics: {
+    evidence: `Your side is the evidence. Read paper/main.tex against .research/analysis/final.md, .research/analysis/results.json, .research/plan.md, and the code. Attack the main claim as its strongest opponent: a rival explanation, a baseline with less tuning, a test that does not fit the data, seeds or samples counted as independent that are not, a difference between conditions that the paper does not mention, a result left out, or a sentence stronger than its number. Recompute the two numbers the paper leans on most.`,
+    visuals: `Your side is what the eye sees. Open every page in .research/preview/main-*.png and every figure of paper/figures/ as an image, one by one, and look at each at the size it is printed. Look for a legend, label, or annotation that covers data or another text, text too small or cut off, colours that cannot be told apart in print or by a colour-blind reader, axes without a name or unit, a scale that exaggerates, bars without their uncertainty, a table wider than its column or with too many digits, a figure far from its text, large empty areas, and figures that look as if different people made them. Ask of each: does it show its finding at a glance, and is there a form that shows it better? Say so when a figure is missing that the argument needs.`,
+    story: `Your side is the reader. Read the paper once from the title to the end, as a researcher from a neighbouring field who decides within five minutes whether to go on. Say where you would stop and why. Look for a question that is not clear or not interesting, an answer that comes late or changes between abstract, introduction, and conclusion, a report of what was done in place of an argument, terms and labels nobody explained, paragraphs without a point, and repetition. Search for the closest published work yourself: does the paper name it, and is what it claims to add really new?`,
+  },
+  answer: `Two other critics judged the same paper on other sides. You do not know who they are, and being polite helps nobody. Test each of their problems against the source yourself. stands is true only when you found it to be real and worth repairing; otherwise it is false, and reason says what you found. Do not agree because it sounds right, and do not refuse because it is not yours. Then look at the paper again with what you have read: missed holds serious problems that none of you has named so far, and is empty when there are none.`,
+};

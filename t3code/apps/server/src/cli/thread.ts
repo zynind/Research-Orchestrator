@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
+  OrchestratorMcpCapabilitiesResult,
   OrchestratorMcpFailure,
   OrchestratorMcpThreadListResult,
   OrchestratorMcpThreadPullRequest,
@@ -1371,18 +1372,31 @@ const threadSendCommand = Command.make("send", {
     ),
     Flag.withDefault(false),
   ),
+  restart: Flag.Boolean("restart").pipe(
+    Flag.withDescription(
+      "Stop the turn a busy thread is in and go on with this message instead, on the thread's model. An idle thread starts a turn.",
+    ),
+    Flag.withDefault(false),
+  ),
+  provider: providerFlag,
+  model: Flag.String("model").pipe(
+    Flag.withDescription("Model that takes this message, and the thread from here on."),
+    Flag.optional,
+  ),
+  option: modelOptionFlag,
   outputSchema: outputSchemaFlag,
   wait: waitFlag,
   json: jsonFlag,
 }).pipe(
   Command.withDescription(
-    "Send a message to a thread. A busy thread gets it as its next turn; nothing is interrupted. A thread waiting on a question gets it as the answer.",
+    "Send a message to a thread. A busy thread gets it as its next turn; nothing is interrupted without --restart. A thread waiting on a question gets it as the answer.",
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
       const threadId = yield* decodeThreadId(flags.thread);
       const message = yield* readMessageArgument(flags.message);
       const output = yield* readOutputSchema(flags.outputSchema);
+      const modelSelection = yield* launchModelSelection(flags);
       yield* withThreadTools(
         flags,
         Effect.fn("cli.thread.send")(function* (tools) {
@@ -1410,7 +1424,9 @@ const threadSendCommand = Command.make("send", {
             {
               threadId,
               message,
-              mode: "queue",
+              // Restarting is refused when nothing runs, where a plain send starts the turn.
+              mode: flags.restart && !(yield* threadIsIdle(tools, threadId)) ? "restart" : "queue",
+              ...(modelSelection === undefined ? {} : { modelSelection }),
               ...(flags.fresh ? { freshContext: true } : {}),
               ...output,
             },
@@ -1556,6 +1572,33 @@ const threadConfigureCommand = Command.make("configure", {
   ),
 );
 
+const threadModelsCommand = Command.make("models", {
+  ...projectLocationFlags,
+  search: Argument.String("search").pipe(
+    Argument.withDescription("Part of a model's id or name. Without it, a short list."),
+    Argument.optional,
+  ),
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("List the providers that are ready here, and their models."),
+  Command.withHandler((flags) =>
+    withThreadTools(
+      flags,
+      Effect.fn("cli.thread.models")(function* (tools) {
+        const { providers } = yield* tools.call(
+          "orchestrator_capabilities",
+          Option.isSome(flags.search) ? { search: flags.search.value } : {},
+          OrchestratorMcpCapabilitiesResult,
+        );
+        if (flags.json) return yield* printJson(providers);
+        for (const { providerInstanceId, models } of providers) {
+          for (const { id } of models) yield* Console.log(`${providerInstanceId}/${id}`);
+        }
+      }),
+    ).pipe(reportThreadErrors),
+  ),
+);
+
 const ThreadOrganized = Schema.Union([
   Schema.Struct({ sequence: NonNegativeInt }),
   Schema.Struct({ settlesWhenTurnEnds: Schema.Literal(true) }),
@@ -1596,6 +1639,7 @@ export const threadCommand = Command.make("thread").pipe(
     threadSendCommand,
     threadShowCommand,
     threadConfigureCommand,
+    threadModelsCommand,
     makeSettlementCommand("settle"),
     makeSettlementCommand("unsettle"),
   ]),

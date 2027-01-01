@@ -1,13 +1,26 @@
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  isAtomCommandInterrupted,
+  settlePromise,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import { workflowRunState, type WorkflowRunNode } from "@t3tools/client-runtime/workflows";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { WorkflowStep, WorkflowTurn } from "@t3tools/contracts/workflow";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { ChevronRightIcon, ListPlusIcon, PlusIcon, WaypointsIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { type MouseEvent, useState, type ReactNode } from "react";
 
+import { contextMenuSourceOf } from "../../contextMenuSource";
+import { useClientSettings } from "../../hooks/useSettings";
+import { useThreadActions } from "../../hooks/useThreadActions";
 import { cn } from "../../lib/utils";
+import { readLocalApi } from "../../localApi";
+import { readThreadShell } from "../../state/entities";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { toastManager } from "../ui/toast";
 import WorkflowThreadPane from "../workflows/WorkflowThreadPane";
 import { AgentIcon } from "./AgentIcon";
 import { NewOrchestratorChat, useThreadRow } from "./Orchestrator";
@@ -36,6 +49,15 @@ export function useWorkName() {
   return (role: string, part: boolean): string => {
     const [first = role, second] = role.split("/");
     const stage = stageOfStep(role);
+    const side = /^paper\/council(?:\/\w+\/(\w+))?/.exec(role);
+    if (side) {
+      const sides: Record<string, string> = {
+        evidence: gt`Council: evidence`,
+        visuals: gt`Council: figures and layout`,
+        story: gt`Council: story`,
+      };
+      return sides[side[1] ?? ""] ?? gt`Council`;
+    }
     const names: Record<string, string> = {
       assess: gt`Plan evaluation`,
       design: gt`Experiment design`,
@@ -112,20 +134,80 @@ function Branch({ last, children }: { readonly last: boolean; readonly children:
   );
 }
 
+/** The menu of a chat with the Orchestrator. */
+function useChatMenu(
+  environmentId: EnvironmentId,
+  runId: string,
+  onDeleted: (threadId: string) => void,
+) {
+  const gt = useGT();
+  const m = useMessages();
+  const { removeChat } = useResearchActions(environmentId);
+  const { deleteThread } = useThreadActions();
+  const confirmDelete = useClientSettings((settings) => settings.confirmThreadDelete);
+  return async (threadId: string, title: string, event: MouseEvent<HTMLElement>) => {
+    event.preventDefault();
+    const api = readLocalApi();
+    if (!api) return;
+    const source = contextMenuSourceOf(event);
+    const box = event.currentTarget.getBoundingClientRect();
+    const clicked = await settlePromise(() =>
+      api.contextMenu.show(
+        [{ id: "delete", label: gt`Delete`, destructive: true }],
+        source === "keyboard"
+          ? { x: box.left, y: box.bottom }
+          : { x: event.clientX, y: event.clientY },
+        source,
+      ),
+    );
+    if (clicked._tag === "Failure" || clicked.value !== "delete") return;
+    if (confirmDelete) {
+      const confirmed = await settlePromise(() =>
+        api.dialogs.confirm(
+          [
+            gt`Delete thread "${{ title }}"?`,
+            gt`This permanently clears conversation history for this thread.`,
+          ].join("\n"),
+          { variant: "destructive" },
+        ),
+      );
+      if (confirmed._tag === "Failure" || !confirmed.value) return;
+    }
+    const ref = scopeThreadRef(environmentId, ThreadId.make(threadId));
+    const deleted = await deleteThread(ref);
+    // A thread that is gone all the same only failed at cleaning up, which said so itself.
+    if (deleted._tag === "Failure" && readThreadShell(ref) !== null) {
+      if (isAtomCommandInterrupted(deleted)) return;
+      toastManager.add({
+        type: "error",
+        title: gt`Failed to delete thread`,
+        description:
+          thrownErrorMessage(squashAtomCommandFailure(deleted), m) ?? gt`An error occurred.`,
+      });
+      return;
+    }
+    removeChat(runId, threadId);
+    onDeleted(threadId);
+  };
+}
+
 /** One chat with the Orchestrator, by the title of its thread. */
 function ChatRow({
   environmentId,
   threadId,
   shown,
   onPick,
+  onMenu,
 }: {
   readonly environmentId: EnvironmentId;
   readonly threadId: string;
   readonly shown: boolean;
   readonly onPick: () => void;
+  readonly onMenu: (threadId: string, title: string, event: MouseEvent<HTMLElement>) => void;
 }) {
   const gt = useGT();
   const shell = useThreadRow(environmentId, threadId);
+  const title = shell?.title ?? gt`Chat`;
   const working = shell?.latestRun != null && shell.latestRun.completedAt === null;
   return (
     <button
@@ -133,8 +215,9 @@ function ChatRow({
       aria-current={shown ? "true" : undefined}
       className={cn(rowClass(shown), working && "font-medium text-info-foreground")}
       onClick={onPick}
+      onContextMenu={(event) => onMenu(threadId, title, event)}
     >
-      <span className="min-w-0 flex-1 truncate">{shell?.title ?? gt`Chat`}</span>
+      <span className="min-w-0 flex-1 truncate">{title}</span>
       {working ? <WorkingIcon /> : null}
     </button>
   );
@@ -167,7 +250,7 @@ function TaskRow({
       onClick={onPick}
     >
       {shell === null ? (
-        <ListPlusIcon aria-hidden className="size-4 shrink-0" />
+        <ListPlusIcon aria-hidden className="size-3.5 shrink-0" />
       ) : (
         <AgentIcon environmentId={environmentId} instanceId={shell.modelSelection.instanceId} />
       )}
@@ -250,6 +333,9 @@ export function AgentChat({
     (chats.includes(open) || tasks.some(({ threadId }) => threadId === open))
       ? open
       : null;
+  const openChatMenu = useChatMenu(environmentId, node.run.runId, (threadId) => {
+    if (pinned === threadId) onPin(null);
+  });
   // Picking the agent that is followed anyway goes back to following.
   const pick = (threadId: string) => onPin(threadId === following ? null : threadId);
   const row = (agent: ResearchAgent, name: string, working: boolean) => (
@@ -307,7 +393,7 @@ export function AgentChat({
                   className={cn(rowClass(open === ASK), "font-medium text-foreground")}
                   onClick={() => pick(chats[0] ?? ASK)}
                 >
-                  <WaypointsIcon aria-hidden className="size-4 shrink-0" />
+                  <WaypointsIcon aria-hidden className="size-3.5 shrink-0" />
                   <span className="min-w-0 flex-1 truncate">
                     <T>Orchestrator</T>
                   </span>
@@ -332,6 +418,7 @@ export function AgentChat({
                         threadId={threadId}
                         shown={open === threadId}
                         onPick={() => pick(threadId)}
+                        onMenu={(...chat) => void openChatMenu(...chat)}
                       />
                     </Branch>
                   ))}

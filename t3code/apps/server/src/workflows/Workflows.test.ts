@@ -1834,7 +1834,8 @@ it.effect(
             { project: "p1" },
             { idempotencyKey: "f2" },
           );
-          yield* agents.started(runId, "write/0");
+          const first = yield* agents.started(runId, "write/0");
+          assert.isUndefined(first.reviewOf);
           // Its turn is stopped before the next one starts; a stop that fails pauses the run.
           agents.refuseStops(3);
           yield* agents.end(runId, "write/0", { ending: "failed", detail: "failed" });
@@ -1843,7 +1844,10 @@ it.effect(
           // A stop that did not get through is tried again by itself.
           assert.isNotNull(refused.resumesAt);
           assert.equal(agents.interrupted.length, 0);
-          yield* agents.started(runId, "write/1");
+          // What stopped one provider, such as its content filter, need not stop another.
+          const second = yield* agents.started(runId, "write/1");
+          assert.isString(second.reviewOf);
+          assert.equal(second.reviewTurn, 0);
           assert.equal(agents.interrupted.length, 1);
           yield* agents.end(runId, "write/1", { ending: "failed", detail: "provider error" });
 
@@ -1856,7 +1860,8 @@ it.effect(
           const putBack = yield* workflows.waitFor(runId, status("paused"));
           assert.deepStrictEqual([putBack.status, putBack.resumesAt], ["paused", null]);
           yield* workflows.resume(runId);
-          yield* agents.started(runId, "write/2");
+          const third = yield* agents.started(runId, "write/2");
+          assert.equal(third.reviewTurn, 1);
           yield* agents.end(runId, "write/2", { output: { branch: "fix/2" } });
           yield* workflows.waitFor(runId, (run) => run.detail === "merge");
           yield* workflows.signal({ runId, wait: "merge" }, { choice: "Leave" }, { id: "a2" });

@@ -82,7 +82,7 @@ export function Experiments({
     );
   }
   return (
-    <div className="p-5">
+    <div className="px-3 py-3">
       <Table>
         <TableHeader>
           <TableRow>
@@ -151,19 +151,15 @@ function ExperimentRow({
     <Fragment>
       <TableRow>
         <TableCell className="align-top">
-          {planned ? (
-            <span className="ms-5">{experimentName(experiment.id)}</span>
-          ) : (
-            <button
-              type="button"
-              aria-expanded={open}
-              className="flex cursor-pointer items-center gap-1"
-              onClick={() => setOpen(!open)}
-            >
-              <ChevronRightIcon aria-hidden className={cn("size-4", open && "rotate-90")} />
-              <span>{experimentName(experiment.id)}</span>
-            </button>
-          )}
+          <button
+            type="button"
+            aria-expanded={open}
+            className="flex cursor-pointer items-center gap-1"
+            onClick={() => setOpen(!open)}
+          >
+            <ChevronRightIcon aria-hidden className={cn("size-4", open && "rotate-90")} />
+            <span>{experimentName(experiment.id)}</span>
+          </button>
         </TableCell>
         <TableCell className="align-top">
           <span
@@ -200,9 +196,13 @@ function ExperimentRow({
             </span>
           )}
         </TableCell>
-        <TableCell className="min-w-64 align-top whitespace-normal">{experiment.purpose}</TableCell>
+        <TableCell className="min-w-64 align-top whitespace-normal">
+          <span className={cn("max-w-4xl", open ? "block" : "line-clamp-2")}>
+            {experiment.purpose}
+          </span>
+        </TableCell>
       </TableRow>
-      {open ? (
+      {open && !planned ? (
         <TableRow>
           <TableCell colSpan={5} className="whitespace-normal">
             <ExperimentDetail

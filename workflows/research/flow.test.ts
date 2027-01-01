@@ -85,6 +85,9 @@ fs.writeFileSync(d+"/metrics.json",JSON.stringify({acc:Number(process.argv[3]||0
       const scripted = options.agents?.[name] ?? options.analyses?.[name];
       const given = typeof scripted === "function" ? scripted(dir) : scripted;
       if (given) return given;
+      if (/\/council\/critic\//.test(name)) return { summary: "fine", accept: true, problems: [] };
+      if (/\/council\/answer\//.test(name)) return { verdicts: [], missed: [] };
+      if (/\/council\/check\//.test(name)) return { summary: "better", accept: true, open: [] };
       if (/\/review\/\d+$/.test(name)) return { complete: true, verdict: "approved", summary: "fine", issues: [] };
       if (name.endsWith("/repair")) {
         writeFileSync(join(dir, "fixed"), "");
@@ -403,4 +406,46 @@ test("what a revision of the paper lost is brought back", async () => {
   assert.doesNotMatch(readFileSync(join(dir, `.research/drafts/${before}/main.tex`), "utf8"), /Shorter/);
   assert.match(briefs["paper/restore"], /limitation about one dataset/);
   assert.ok(names.has("paper/restored/compile/check/1"), "the restored paper is checked again");
+});
+
+test("the council's criticism is tested by the other critics before the writer has to answer it", async () => {
+  const problem = (text: string, severity = "blocking") => ({ severity, place: "Figure 1", problem: text, evidence: "seen", fix: "draw it again" });
+  const { result, briefs, asked, names, turns } = await play({
+    agents: {
+      "paper/council/critic/evidence": { summary: "weak", accept: false, problems: [problem("Claim too strong")] },
+      "paper/council/critic/visuals": { summary: "hidden", accept: false, problems: [problem("The legend covers data"), problem("Wrong colour", "minor")] },
+      "paper/council/answer/evidence": { verdicts: [{ id: 2, stands: true, reason: "yes" }, { id: 3, stands: false, reason: "It is readable" }, { id: 1, stands: false, reason: "my own" }], missed: [] },
+      "paper/council/answer/visuals": { verdicts: [{ id: 1, stands: false, reason: "The text says may" }], missed: [] },
+      "paper/council/answer/story": { verdicts: [{ id: 1, stands: true, reason: "yes" }, { id: 2, stands: true, reason: "yes" }, { id: 3, stands: false, reason: "no" }], missed: [problem("No closest work")] },
+      "paper/council/check/visuals/1": { summary: "no", accept: false, open: ["The legend still covers data"] },
+      "paper/council/check/visuals/2": { summary: "no", accept: false, open: ["The legend still covers data"] },
+    },
+  });
+  assert.ok(existsSync(result.pdf), String(result));
+  assert.doesNotMatch(briefs["paper/council/answer/evidence"], /Claim too strong/, "nobody votes on its own");
+  assert.doesNotMatch(briefs["paper/council/answer/evidence"], /visuals/, "nor hears whose it is");
+  const answer = briefs["paper/council/fix/1"];
+  assert.match(answer, /Claim too strong[\s\S]*The text says may/, "a disputed one comes with the objection");
+  assert.match(answer, /legend covers data/);
+  assert.match(answer, /No closest work/);
+  assert.doesNotMatch(answer, /Wrong colour/, "one that all others refute is dropped");
+  assert.match(briefs["paper/council/fix/2"], /legend still covers data/);
+  assert.ok(!names.has("paper/council/fix/3"));
+  assert.match(asked["approve-paper/1"].data.body, /2 of 3 critics would accept[\s\S]*legend still covers data/);
+  assert.deepEqual(turns, turns.map((_: unknown, index: number) => index), "the critics take turns too");
+});
+
+test("a paper that was reviewed before there was a council is not judged again", async () => {
+  const { result, names } = await play({
+    agents: {
+      paper: (dir: string) => {
+        const file = join(dir, ".research/log.json");
+        const log = JSON.parse(readFileSync(file, "utf8"));
+        writeFileSync(file, JSON.stringify([...log, { ...log[0], key: "paper/review/1" }]));
+        return undefined;
+      },
+    },
+  });
+  assert.ok(existsSync(result.pdf), String(result));
+  assert.ok(![...names].some((name) => name.startsWith("paper/council/critic")));
 });

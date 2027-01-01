@@ -735,6 +735,11 @@ export const OrchestratorMcpThreadSendInput = Schema.Struct({
   threadId: ThreadId,
   message: OrchestratorMcpPrompt,
   mode: Schema.optional(Schema.Literals(["auto", "queue", "steer", "restart"])),
+  modelSelection: Schema.optional(
+    ModelSelection.annotate({
+      description: "With `restart`: the model that takes the turn over. The thread stays on it.",
+    }),
+  ),
   freshContext: Schema.optional(
     Schema.Boolean.annotate({
       description:

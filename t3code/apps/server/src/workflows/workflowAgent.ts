@@ -295,7 +295,13 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
   // What the agent's thread touches, its issue and the pull requests it links, is this step's.
   const touches = stepReferences(run.store, run.runId, name);
   const keyOf = (key: string) => `${run.runId}/${name}/${key}`;
-  const start = (key: string, prompt: string, thread: AgentThread | undefined) =>
+  const start = (
+    key: string,
+    prompt: string,
+    thread: AgentThread | undefined,
+    /** The thread whose turn died on this job, and how many did. Another provider tries next. */
+    died?: { readonly threadId: string; readonly times: number },
+  ) =>
     agents
       .start({
         key: keyOf(key),
@@ -306,9 +312,19 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
         prompt,
         outputSchema,
         model: options.model,
-        reviewOf: options.reviewOf?.threadId,
-        reviewTurn: options.reviewTurn,
-        writer: options.writer,
+        ...(died === undefined || thread !== undefined
+          ? {
+              reviewOf: options.reviewOf?.threadId,
+              reviewTurn: options.reviewTurn,
+              writer: options.writer,
+            }
+          : {
+              reviewOf: options.reviewOf?.threadId ?? died.threadId,
+              reviewTurn:
+                options.reviewOf === undefined
+                  ? died.times - 1
+                  : (options.reviewTurn ?? 0) + died.times,
+            }),
         project: options.project,
         environment: thread === undefined ? options.environment : thread.environment,
         thread: thread?.threadId,
@@ -420,6 +436,7 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
       ),
     );
 
+  let dead: { readonly threadId: string; readonly times: number } | undefined;
   for (let round = 0; ; round++) {
     let turn = yield* journaled(
       run,
@@ -428,7 +445,7 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
       AgentTurn,
       Effect.andThen(
         run.store.stepStarted(run.runId, name, "agent", agentMessageId(keyOf(`${round}`))),
-        start(`${round}`, options.brief, options.thread),
+        start(`${round}`, options.brief, options.thread, dead),
       ),
     );
     // Counted from the step's first turn, so corrections do not buy more time.
@@ -492,6 +509,7 @@ const attempt = Effect.fn("workflow.agent")(function* <A, I>(
       }
       turn = corrected;
     }
+    if (died) dead = { threadId: turn.threadId, times: (dead?.times ?? 0) + 1 };
     // The turn may only be out of sight, not dead: it is stopped before another does its work again.
     // A stop that does not get through pauses the run unrecorded, or gives up a step that returns.
     let lingers = false;

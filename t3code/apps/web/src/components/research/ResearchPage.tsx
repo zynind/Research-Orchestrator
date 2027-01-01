@@ -268,7 +268,7 @@ function ResearchRun({
       ) : (
         <div className="@container/feed min-h-0 flex-1 overflow-y-auto">
           {tab === "progress" ? (
-            <div className="flex flex-col">
+            <div className="flex max-w-5xl flex-col">
               {node.questions.length === 0 ? null : (
                 <div className="px-5 pt-5">
                   {node.questions.map((question) => (
@@ -369,7 +369,7 @@ function Stages({
           >
             {state === "done" ? <CheckIcon className="size-3" /> : index + 1}
           </span>
-          {labels[stage]}
+          <span className={cn(state !== "current" && "max-sm:sr-only")}>{labels[stage]}</span>
         </li>
       ))}
     </ol>

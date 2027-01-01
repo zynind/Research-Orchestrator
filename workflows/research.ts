@@ -1,5 +1,5 @@
 import * as lib from "./research/lib.ts";
-import { ENOUGH, PLAN_PAPER, WRITING } from "./research/writing.ts";
+import { COUNCIL, ENOUGH, PLAN_PAPER, WRITING } from "./research/writing.ts";
 
 const { workflow, step, agent, ask, sleep, stop, title, tags, within } = T3;
 
@@ -102,6 +102,25 @@ const Review = Schema.Struct({
       fix: Schema.String,
     }),
   ),
+});
+const Problem = Schema.Struct({
+  severity: Schema.Literals(["blocking", "minor"]),
+  /** The section, figure, or page. */
+  place: Schema.String,
+  problem: Schema.String,
+  evidence: Schema.String,
+  fix: Schema.String,
+});
+const Critique = Schema.Struct({ summary: Schema.String, accept: Schema.Boolean, problems: Schema.Array(Problem) });
+const CrossExamination = Schema.Struct({
+  verdicts: Schema.Array(Schema.Struct({ id: Schema.Number, stands: Schema.Boolean, reason: Schema.String })),
+  missed: Schema.Array(Problem),
+});
+const Recheck = Schema.Struct({
+  summary: Schema.String,
+  accept: Schema.Boolean,
+  /** What is still wrong, each in one sentence for the person. */
+  open: Schema.Array(Schema.String),
 });
 const Analysis = Schema.Struct({
   ...Report,
@@ -1040,7 +1059,7 @@ ${RULES}`,
     const final = yield* agent("final-analysis", {
       thread: analyst,
       timeout: options.timeout,
-      brief: `Experiments are over. Write the final analysis to .research/analysis/final.md: the answer to each hypothesis with effect sizes and uncertainty, an error analysis, limitations, and threats to validity. Keep planned tests and exploratory findings apart. Create the figures with a script and save them as PDF in paper/figures/, sized for a paper column and readable in print. Then turn each into an image, look at it, and correct what is cut off, overlapping, or too small. Save the training curves and predictions of the runs as figures where they help to explain a result.${
+      brief: `Experiments are over. Write the final analysis to .research/analysis/final.md: the answer to each hypothesis with effect sizes and uncertainty, an error analysis, limitations, and threats to validity. Keep planned tests and exploratory findings apart. Create the figures with a script and save them as PDF in paper/figures/, sized for a paper column and readable in print. Then turn each into an image, look at it, and correct what is cut off, overlapping, or too small. A legend covers no data: put it beside or below the plot when there is no empty corner. Save the training curves and predictions of the runs as figures where they help to explain a result.${
         further.accepted.length === 0
           ? ""
           : `\n\nAnother agent proposed these further analyses. Carry them out from the files they name, with a script that adds its numbers to .research/analysis/results.json. Call them exploratory unless .research/plan.md planned them, and report what they show also when it speaks against the main result:\n${JSON.stringify(further.accepted, null, 2)}`
@@ -1097,7 +1116,7 @@ ${RULES}`,
         "Failed runs, negative results, and limitations are reported.",
         "An unexpected result was traced to its cause and is not a bug: look at the code and the predictions behind it.",
         "A method is called better only where its advantage is larger than the spread between seeds.",
-        "The figures show the data honestly and match the numbers. Look at each one: .research/preview/ holds them as images. Nothing is cut off, overlapping, or too small to read.",
+        "The figures show the data honestly and match the numbers. Look at each one: .research/preview/ holds them as images. Nothing is cut off, overlapping, or too small to read, and no legend or label covers data.",
       ],
       Work,
       final.value,
@@ -1285,16 +1304,114 @@ Write paper/refs.bib with one entry for each of these papers: exact title, autho
           blocking: `${BLOCKING}. In a paper, a broken page limit or format, a broken layout, a missing section, unclear or repetitive text, and a text that lists what was done instead of answering its question block too`,
         },
       );
+    /** What the council could not settle, and how it judged the paper, for the person. */
+    let council: { readonly accepted: number; readonly of: number; readonly open: ReadonlyArray<string> } | null = null;
+    /**
+     * Three critics on other models judge the paper, test each other's criticism without knowing
+     * whose it is, and look again after the writer answered what held.
+     */
+    const criticized = Effect.fn(function* (key: string) {
+      yield* previewed(key)(1);
+      const critics: Array<{ name: string; thread: any; problems: ReadonlyArray<typeof Problem.Type> }> = [];
+      for (const [name, side] of Object.entries(COUNCIL.critics)) {
+        const critic = yield* agent(`${key}/critic/${name}`, {
+          ...options,
+          title: `Council: ${name}`,
+          reviewOf: writer.thread,
+          reviewTurn: reviews++,
+          brief: brief(side, COUNCIL.rules),
+          returns: Critique,
+        });
+        critics.push({ name, thread: critic.thread, problems: critic.value.problems });
+        yield* remember(`${key}/critic/${name}`, `Council on the paper: ${name}`, {
+          summary: [critic.value.summary, ...critic.value.problems.map(({ severity, problem }) => `- ${severity}: ${problem}`)].join("\n"),
+          decisions: [],
+          next: "Hear the other critics.",
+        });
+      }
+      const raised = critics
+        .flatMap(({ name, problems }) => problems.map((problem) => ({ name, problem })))
+        .map((entry, index) => ({ ...entry, id: index + 1 }));
+      const votes = new Map<number, Array<{ stands: boolean; reason: string }>>();
+      const late: Array<typeof Problem.Type> = [];
+      for (const { name, thread } of critics) {
+        const others = raised.filter((entry) => entry.name !== name);
+        const heard = yield* agent(`${key}/answer/${name}`, {
+          thread,
+          timeout: options.timeout,
+          brief: `${COUNCIL.answer}\n\n${JSON.stringify(others.map(({ id, problem }) => ({ id, ...problem })), null, 2)}`,
+          returns: CrossExamination,
+        });
+        for (const { id, stands, reason } of heard.value.verdicts)
+          if (others.some((entry) => entry.id === id)) votes.set(id, [...(votes.get(id) ?? []), { stands, reason }]);
+        late.push(...heard.value.missed);
+      }
+      // One that every other critic refutes is dropped. Where they disagree, the writer hears both.
+      const against = (id: number) => (votes.get(id) ?? []).filter(({ stands }) => !stands);
+      const held = raised.filter(({ id }) => against(id).length === 0 || against(id).length < (votes.get(id) ?? []).length);
+      const dropped = raised.filter((entry) => !held.includes(entry));
+      const all = [
+        ...held.map(({ id, problem }) => ({ ...problem, objections: against(id).map(({ reason }) => reason) })),
+        ...late.map((problem) => ({ ...problem, objections: [] })),
+      ].sort((left, right) => left.severity.localeCompare(right.severity));
+      yield* remember(`${key}/held`, "What holds of the council's criticism", {
+        summary: all.map(({ severity, place, problem }) => `- ${severity}, ${place}: ${problem}`).join("\n") || "Nothing.",
+        decisions: dropped.map(({ id, problem }) => `Dropped, because the other critics refuted it: ${problem.problem} (${against(id)[0]?.reason ?? ""})`),
+        next: all.length > 0 ? "Answer the council." : "Continue after the council.",
+      });
+      if (all.length === 0) {
+        council = { accepted: critics.length, of: critics.length, open: [] };
+        return;
+      }
+      for (let round = 1; round <= FIXES; round++) {
+        const open: ReadonlyArray<string> = round === 1 ? [] : (council?.open ?? []);
+        const fixed = yield* agent(`${key}/fix/${round}`, {
+          thread: writer.thread,
+          timeout: options.timeout,
+          brief:
+            round === 1
+              ? `Three critics judged your paper on their own and then tested each other's criticism. This is what held. Repair each problem at its cause: when a figure misleads or its legend covers data, change its script and draw it again; when a claim is too strong, weaken the claim. objections are doubts of another critic about that problem: decide for yourself who is right. When you leave one as it is, say why in your summary, with evidence. Results still come only from their files. Look at every page again before you submit. Submit your complete updated result.\n\n${JSON.stringify(all, null, 2)}`
+              : `The critics looked at the new version, and this is still open. Repair it, or state it plainly as a limitation when the study cannot repair it. Submit your complete updated result.\n\n${list(open)}`,
+          returns: Work,
+        });
+        yield* remember(`${key}/fix/${round}`, `Paper, answer ${round} to the council`, fixed.value);
+        yield* built(`${key}/built/${round}`);
+        yield* previewed(key)(round + 1);
+        const checks: Array<typeof Recheck.Type> = [];
+        for (const { name, thread } of critics) {
+          const own = all.filter((problem) => held.some((entry) => entry.name === name && entry.problem.problem === problem.problem));
+          const again = yield* agent(`${key}/check/${name}/${round}`, {
+            thread,
+            timeout: options.timeout,
+            brief: `The writer changed the paper. Look at the new version on your side of it, not at the writer's word: the source, and the pages in .research/preview/ as they are now. open holds what is still seriously wrong, also what the change broke, and is empty when nothing is. Do not repeat a matter of taste, and do not raise a new minor point.\n\nThe writer says:\n${fixed.value.summary}\n\nYour criticism that held:\n${list(own.map(({ place, problem }) => `${place}: ${problem}`)) || "None of yours did."}`,
+            returns: Recheck,
+          });
+          checks.push(again.value);
+        }
+        council = {
+          accepted: checks.filter(({ accept }) => accept).length,
+          of: checks.length,
+          open: checks.flatMap(({ open: left }) => left),
+        };
+        yield* remember(`${key}/check/${round}`, `Council on the paper, after answer ${round}`, {
+          summary: page(...checks.map(({ summary }) => summary), part("Still open", council.open)),
+          decisions: [`${council.accepted} of ${council.of} critics would accept the paper.`],
+          next: council.open.length > 0 && round < FIXES ? "Answer what is still open." : "Continue after the council.",
+        });
+        if (council.open.length === 0) return;
+      }
+    });
     /**
      * Has the paper reviewed and built, then compares it with the draft before the review. Nobody
      * else sees the last fix, and a fix can lose something that was right.
      */
-    const improve = Effect.fn(function* (key: string, reviewedKey: string) {
+    const improve = Effect.fn(function* (key: string, reviewedKey: string, withCouncil = false) {
       const keep = (when: string) =>
         step(`${key}/keep/${when}`, { returns: Schema.String }, run(() => lib.keepDraft(project)));
       const before = yield* keep("before");
       yield* reviewPaper(key);
       yield* built(reviewedKey);
+      if (withCouncil) yield* criticized(`${key}/council`);
       const after = yield* keep("after");
       if (after === before) return;
       const compared = yield* agent(`${key}/drafts`, {
@@ -1323,7 +1440,13 @@ Write paper/refs.bib with one entry for each of these papers: exact title, autho
       yield* built(`${key}/restored`);
     });
     yield* built("paper/draft");
-    yield* improve("paper", "paper/reviewed");
+    // A study whose paper was reviewed before there was a council goes on without it.
+    const judged = yield* step(
+      "paper/council/needed",
+      { returns: Schema.Boolean },
+      run(() => !lib.remembered(project, "paper/review/1")),
+    );
+    yield* improve("paper", "paper/reviewed", judged);
     const unchecked = (key: string) =>
       step(
         key,
@@ -1338,6 +1461,9 @@ Write paper/refs.bib with one entry for each of these papers: exact title, autho
         ["Approve", "Revise"],
         page(
           story === null ? analysis.summary : `**${story.question}**\n\n${story.answer}`,
+          council === null || round > 1
+            ? ""
+            : page(`**${council.accepted} of ${council.of} critics would accept the paper**`, part("Still open after the council", council.open)),
           part("Not settled with the reviewer", unsettled),
           part("Citations that could not be checked automatically", yield* unchecked(`unchecked-citations/${round}`)),
           "Paper: Paper tab, or `paper/main.pdf`",

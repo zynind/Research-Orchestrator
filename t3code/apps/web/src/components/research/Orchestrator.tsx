@@ -1,16 +1,16 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { autoRouteChain, pickRoute, withWorkflowRoute } from "@t3tools/shared/usageLimits";
 import { T, useGT, useMessages } from "gt-react";
 import { ArrowUpIcon } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useEnvironmentSettings } from "../../hooks/useSettings";
-import { newMessageId, newThreadId } from "../../lib/utils";
+import { cn, newMessageId, newThreadId } from "../../lib/utils";
 import { getCustomModelOptionsByInstance } from "../../modelSelection";
 import { providerInstanceEntriesFor } from "../../providerInstances";
 import { useQuietThreadShell } from "../../state/entities";
@@ -27,6 +27,7 @@ import { toastManager } from "../ui/toast";
 import { useAgentProviders } from "./AgentIcon";
 import { orchestrate } from "./research.logic";
 import { useResearchActions } from "./useResearchActions";
+import { useUnsentChat } from "./useUnsentChat";
 
 const TITLE_LENGTH = 60;
 
@@ -64,10 +65,12 @@ export function NewOrchestratorChat({
   const providers = useAgentProviders(environmentId);
   const entries = providerInstanceEntriesFor(providers, settings, null);
   const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
-  const [request, setRequest] = useState("");
   const [picked, setPicked] = useState<ModelSelection | null>(null);
   const [starting, setStarting] = useState(false);
   const [now] = useState(() => Date.now());
+  const unsent = useUnsentChat(environmentId, runId);
+  const request = unsent.prompt;
+  const box = useRef<HTMLTextAreaElement>(null);
   const route = withWorkflowRoute(settings, providers);
   const usable = pickRoute({
     chain: [settings.workflowOrchestratorModel, ...autoRouteChain(route)].filter(
@@ -79,10 +82,25 @@ export function NewOrchestratorChat({
   const model = picked ?? usable ?? shell?.modelSelection ?? null;
   const provider = entries.find(({ instanceId }) => instanceId === model?.instanceId);
   const ready =
-    shell !== null && model !== null && folder !== null && !starting && request.trim() !== "";
+    shell !== null &&
+    model !== null &&
+    folder !== null &&
+    !starting &&
+    !unsent.preparing &&
+    request.trim() !== "";
+  const failed = (cause: unknown) => {
+    setStarting(false);
+    toastManager.add({
+      type: "error",
+      title: gt`Could not send the message`,
+      description: thrownErrorMessage(cause, m) ?? gt`An error occurred.`,
+    });
+  };
   const start = async () => {
     if (!ready) return;
     setStarting(true);
+    const attachments = await settlePromise(unsent.attachments);
+    if (attachments._tag === "Failure") return failed(squashAtomCommandFailure(attachments));
     const threadId = newThreadId();
     const { projectId, runtimeMode } = shell;
     const createdAt = new Date().toISOString();
@@ -95,7 +113,7 @@ export function NewOrchestratorChat({
           messageId: newMessageId(),
           role: "user",
           text: orchestrate(request, { folder, runId, threadId }),
-          attachments: [],
+          attachments: attachments.value,
         },
         modelSelection: model,
         runtimeMode,
@@ -115,17 +133,11 @@ export function NewOrchestratorChat({
         createdAt,
       },
     });
+    if (result._tag === "Failure") return failed(squashAtomCommandFailure(result));
     setStarting(false);
-    if (result._tag === "Success") {
-      addChat(runId, threadId);
-      return onStarted(threadId);
-    }
-    toastManager.add({
-      type: "error",
-      title: gt`Could not send the message`,
-      description:
-        thrownErrorMessage(squashAtomCommandFailure(result), m) ?? gt`An error occurred.`,
-    });
+    unsent.clear();
+    addChat(runId, threadId);
+    onStarted(threadId);
   };
   const examples = ended
     ? [gt`Summarize the results`, gt`Improve the writing of the paper`, gt`Run another experiment`]
@@ -141,16 +153,26 @@ export function NewOrchestratorChat({
       <h2 className="text-center text-xl font-medium">
         <T>What should happen with this study?</T>
       </h2>
-      <div className="rounded-xl border bg-card p-2 focus-within:border-ring">
+      <div
+        className={cn(
+          "rounded-xl border bg-card p-2 focus-within:border-ring",
+          unsent.dragging && "border-ring",
+        )}
+        {...unsent.dropHandlers}
+      >
+        <div className="px-3 pt-1 empty:hidden">{unsent.tiles}</div>
         <Textarea
           unstyled
+          className="[&_textarea]:resize-none"
+          ref={box}
           autoFocus
           rows={3}
           value={request}
           disabled={starting}
           aria-label={gt`Message to the Orchestrator`}
           placeholder={gt`Ask, change, or add something`}
-          onChange={(event) => setRequest(event.target.value)}
+          onChange={(event) => unsent.setPrompt(event.target.value)}
+          onPaste={unsent.onPaste}
           onKeyDown={(event) => {
             if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
             event.preventDefault();
@@ -158,6 +180,7 @@ export function NewOrchestratorChat({
           }}
         />
         <div className="flex items-center gap-1">
+          {unsent.button}
           {model === null ? null : (
             <>
               <ProviderModelPicker
@@ -202,14 +225,18 @@ export function NewOrchestratorChat({
           </Button>
         </div>
       </div>
-      <div className="flex flex-wrap justify-center gap-2">
+      {/* Picking one would replace what is written. */}
+      <div className={cn("flex flex-wrap justify-center gap-2", request !== "" && "invisible")}>
         {examples.map((example) => (
           <Button
             key={example}
             type="button"
             size="sm"
             variant="outline"
-            onClick={() => setRequest(example)}
+            onClick={() => {
+              unsent.setPrompt(example);
+              box.current?.focus();
+            }}
           >
             {example}
           </Button>

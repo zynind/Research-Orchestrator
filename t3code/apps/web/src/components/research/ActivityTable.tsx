@@ -58,6 +58,11 @@ function useAgentActivity() {
     "paper-plan": gt`Find the story of the paper and plan it`,
     paper: gt`Write the paper`,
   };
+  const sides: Record<string, string> = {
+    evidence: gt`evidence`,
+    visuals: gt`figures and layout`,
+    story: gt`story`,
+  };
   const again: Record<string, string> = {
     assess: gt`Evaluate the research plan again`,
     design: gt`Revise the design as you asked`,
@@ -72,6 +77,12 @@ function useAgentActivity() {
         return gt`Find out why experiment ${{ id: experimentInText(of) }} failed and repair it`;
       case "colab":
         return gt`Run experiment ${{ id: experimentInText(of) }} in Google Colab`;
+      case "critic":
+        return gt`Criticize the paper: ${{ side: sides[of] ?? of }}`;
+      case "answer":
+        return gt`Test the criticism of the others: ${{ side: sides[of] ?? of }}`;
+      case "check":
+        return gt`Check the corrected paper: ${{ side: sides[of] ?? of }}`;
       case "compare":
         return gt`Check which results the code changes affect`;
       case "review":
@@ -222,7 +233,7 @@ export function ActivityTable({
   const dayOf = ({ at }: Activity) => dayFormat.format(new Date(at));
   const severalDays = new Set(rows.map(dayOf)).size > 1;
   return (
-    <div className="p-5">
+    <div className="px-3 py-3">
       <Table>
         <TableHeader>
           <TableRow>

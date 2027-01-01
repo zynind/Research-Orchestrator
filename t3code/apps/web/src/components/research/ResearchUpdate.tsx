@@ -10,7 +10,8 @@ import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popov
 import { toastManager } from "../ui/toast";
 import { isNewerRelease } from "./research.logic";
 
-const CHECK_MS = 10 * 60_000;
+/** The launcher is on this computer, and asks GitHub at most every two minutes. */
+const CHECK_MS = 20_000;
 
 /** Where scripts/update.mjs answers. The app run from the repo has no such file. */
 const Launcher = Schema.Struct({ url: Schema.String, token: Schema.String });

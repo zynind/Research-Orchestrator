@@ -114,6 +114,11 @@ export function useResearchActions(environmentId: EnvironmentId) {
   const addChat = (runId: string, threadId: string) =>
     save(runId, { chats: [threadId, ...chatsOf(entries[runId])], askThread: undefined });
 
+  const removeChat = (runId: string, threadId: string) => {
+    const chats = chatsOf(entries[runId]).filter((chat) => chat !== threadId);
+    save(runId, { chats: chats.length === 0 ? undefined : chats, askThread: undefined });
+  };
+
   const detailOf = async (node: WorkflowRunNode) => {
     const detail = await readRun({ environmentId, input: { runId: node.run.runId } });
     if (detail._tag === "Failure") throw squashAtomCommandFailure(detail);
@@ -298,5 +303,5 @@ export function useResearchActions(environmentId: EnvironmentId) {
     }
   };
 
-  return { entries, titleOf, unread, markSeen, rename, drop, addChat, showMenu };
+  return { entries, titleOf, unread, markSeen, rename, drop, addChat, removeChat, showMenu };
 }

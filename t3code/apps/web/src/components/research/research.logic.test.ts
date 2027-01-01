@@ -210,6 +210,9 @@ describe("researchTeams", () => {
       agent("paper", "writer"),
       agent("paper/review/1", "r9"),
       agent("paper/drafts", "c2"),
+      agent("paper/council/critic/visuals", "k1"),
+      agent("paper/council/answer/visuals", "k1"),
+      agent("paper/council/fix/1", "writer"),
       agent("paper/revised/1/review/1", "r10"),
     ];
     expect(
@@ -225,7 +228,7 @@ describe("researchTeams", () => {
       ["analysis", "analyst", "r6 r7"],
       ["analysis", "further", ""],
       ["paper", "library", "r8"],
-      ["paper", "writer", "r9 c2 r10"],
+      ["paper", "writer", "r9 c2 k1 r10"],
     ]);
   });
 
@@ -590,6 +593,9 @@ it("tells what an agent step does", () => {
       "explore/2",
       "paper/drafts",
       "paper/revised/1/restore",
+      "paper/council/critic/visuals",
+      "paper/council/check/story/2",
+      "paper/council/fix/1",
     ]
       .map(agentWork)
       .map(({ type, of }) => `${type} ${of}`),
@@ -602,6 +608,9 @@ it("tells what an agent step does", () => {
     "work explore/2",
     "drafts paper",
     "restore paper",
+    "critic visuals",
+    "check story",
+    "fix paper/council",
   ]);
 });
 
